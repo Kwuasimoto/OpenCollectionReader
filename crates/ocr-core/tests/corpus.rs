@@ -53,7 +53,10 @@ fn corpus_accuracy() {
         other => panic!("unknown OCR_ENGINE {other:?} (or its feature is not compiled in)"),
     };
     let split = std::env::var("OCR_SPLIT").unwrap_or_else(|_| "all".into());
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/samples");
+    // OCR_SAMPLES points the harness at another labeled folder, e.g. panels
+    // recorded and reviewed in the app before they are adopted into fixtures.
+    let root = std::env::var("OCR_SAMPLES")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/samples").to_string());
     let labels = std::fs::read_to_string(format!("{root}/labels.jsonl")).expect("labels.jsonl");
 
     let fields = ["set", "slot", "level", "rarity", "main", "location", "lock", "substats", "mainValue"];
