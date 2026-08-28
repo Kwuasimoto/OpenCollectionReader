@@ -1,7 +1,7 @@
 # OpenCollectionReader — v1 Design
 
 Date: 2026-08-28
-Status: approved
+Status: v1 implemented (all four phases done 2026-08-28)
 
 ## Purpose
 
@@ -216,5 +216,5 @@ Both unknowns resolved; see `crates/spike` (to be deleted once `core` lands).
    every later module lands with visible diagnostics).
 3. ~~Core modules in pipeline order, with tests~~ — done; 34 unit tests +
    1 OCR integration test; live run logs Storm Cage in 117ms.
-4. Wire the pipeline into the shell: status, counters, last-artifact card,
-   controls (0.5 day).
+4. ~~Wire the pipeline into the shell~~ — done; verified live from the app
+   (two artifacts logged, 113ms and 110ms panel→disk).
