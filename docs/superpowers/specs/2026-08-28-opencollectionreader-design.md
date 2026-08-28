@@ -41,34 +41,51 @@ Emits `Status::GameNotFound` when the window is missing and retries every 2s.
 
 ### detect
 
-Crops the panel region (constants for 1080p), hashes the crop. Emits a
-`PanelImage` only when the hash differs from the last emitted one and has
-been identical for 2 consecutive samples.
+Crops the panel region (see Layout), hashes the crop. Emits a `PanelImage`
+only when the hash differs from the last emitted one and has been identical
+for 2 consecutive samples. Before emitting, checks anchor pixels in the header
+band are orange (5★) or purple (4★); anything else means no artifact is
+selected and the frame is skipped without OCR.
 
 ### ocr
 
 ```rust
 trait TextRecognizer {
-    fn recognize(&self, img: &RgbaImage) -> Result<Vec<Line>, OcrError>;
+    fn recognize(&self, region: &RgbaImage) -> Result<String, OcrError>;
 }
-struct Line { text: String, bbox: Rect }
 ```
 
-One implementation: `WindowsOcr` over `Windows.Media.Ocr`. The image is
-upscaled 2× before recognition.
+One implementation: `WindowsOcr` over `Windows.Media.Ocr`. It is called once
+per panel region, never on the whole panel: the spike showed whole-panel OCR
+silently drops short lines (`HP+4.1%`), while per-region OCR at 1× reads all
+11 regions correctly in ~60ms total.
+
+Preprocessing per region, chosen by the spike:
+
+- Header regions (light text on orange/purple): raw pixels.
+- Body regions (dark text on cream): binarized, luma < 160 → black.
+- Every region gets a 24px white pad. No upscaling — 2×+ turns `%` into `0/0`.
 
 ### parse
 
-`fn parse(lines: &[Line], img: &RgbaImage) -> Result<Artifact, ParseError>`
+```rust
+struct PanelText {
+    name: String, slot: String, main_label: String, main_value: String,
+    level: String, subs: [String; 4], set: String, equipped: String,
+}
+fn parse(text: &PanelText, img: &RgbaImage) -> Result<Artifact, ParseError>
+```
 
-- Name, slot, main stat name/value, level, substats, set name, and equipped
-  character come from OCR lines, located by vertical position.
+- Numeric tokens are normalized before parsing: `O` → `0`, `l`/`I` → `1`.
+  (Windows OCR reads `14.0%` as `14.O%` and `4.1%` as `4.l%`.)
 - Rarity: count of yellow star blobs in the star row.
 - Lock: red-pixel ratio in the lock icon region.
 - Every name is fuzzy-snapped to the vocab (Jaro-Winkler, threshold 0.85).
   Below threshold → `ParseError::UnknownName`.
 - Substat values are validated against roll tables.
   Invalid → `ParseError::ImplausibleValue`.
+- An empty `subs[3]` is normal (artifacts with 3 substats); an empty
+  `equipped` means unequipped.
 
 ### store
 
@@ -88,6 +105,24 @@ Output shape:
 Static tables: display name → GOOD key. Sets (~60), characters (~100),
 slots (5), stats (13). Generated once from Genshin Optimizer's key lists and
 committed as Rust constants.
+
+## Layout (1920×1080, borderless)
+
+Measured from a live capture in the spike. Panel origin `(1308, 118)`,
+size `503×849`. Regions in panel coordinates `(x, y, w, h)`:
+
+| region     | x  | y   | w   | h  | text on   |
+|------------|----|-----|-----|----|-----------|
+| name       | 20 | 8   | 440 | 52 | header    |
+| slot       | 20 | 68  | 300 | 36 | header    |
+| main_label | 20 | 150 | 300 | 40 | header    |
+| main_value | 20 | 182 | 300 | 50 | header    |
+| level      | 28 | 306 | 90  | 42 | header    |
+| sub1..4    | 54 | 356 + 38.7·i | 426 | 34 | body |
+| set        | 20 | 512 | 400 | 40 | body      |
+| equipped   | 80 | 795 | 400 | 44 | body      |
+
+Stars row is at y ≈ 245–270; lock icon at x ≈ 370–415, y ≈ 305–345.
 
 ## Data model (GOOD artifact)
 
@@ -143,8 +178,8 @@ Always-on-top is a toggle.
   and edge cases: 4★, unequipped, unlocked, 3 substats.
 - `store`: unit tests on fixture GOOD files: insert, duplicate, preserves
   unrelated entries.
-- `ocr`: integration test on `fixtures/storm-cage.png`, skipped when the OCR
-  engine is unavailable.
+- `ocr`: integration test — every region of `fixtures/storm-cage.png` reads
+  the expected string; skipped when the OCR engine is unavailable.
 - `detect`: same image twice → one emit; two different images → two emits.
 - `capture`: manual.
 
@@ -153,9 +188,19 @@ Always-on-top is a toggle.
 Other resolutions, other languages, weapons and characters, leveled-artifact
 tracking, custom OCR model, overlay mode, auto-update.
 
+## Spike results (2026-08-28)
+
+Both unknowns resolved; see `crates/spike` (to be deleted once `core` lands).
+
+- Capture: `windows-capture` 2.0.1 grabs a 1920×1080 RGBA8 frame of the game
+  window in ~550ms including session setup. `DrawBorderSettings::WithoutBorder`
+  works. No input to the game.
+- OCR: `windows` 0.62 + `Windows.Media.Ocr`. Async results are awaited with
+  `.join()` (`.get()` no longer exists in `windows-future` 0.3).
+- Whole-panel OCR is unreliable; per-region OCR is reliable. Numbers above.
+
 ## Plan of work
 
-1. Spike (half day): capture one frame → PNG; run Windows OCR on the Storm
-   Cage PNG → print lines. Confirms the two unknowns before real code.
+1. ~~Spike~~ — done.
 2. Core modules in pipeline order, with tests (1.5 days).
 3. Tauri shell + React UI (1 day).

@@ -1,0 +1,7 @@
+target/
+node_modules/
+dist/
+rejects/
+logs/
+*.log
+spike-*.png
