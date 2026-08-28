@@ -59,6 +59,8 @@ pub const STAR_X_RANGE: (u32, u32) = (20, 260);
 /// The lock button (red when locked, grey when not).
 pub const LOCK: Rect = Rect::new(370, 305, 45, 42);
 
-/// Background samples in the header, away from text and the item art.
-/// Orange → 5★, purple → 4★; anything else means no artifact is selected.
-pub const HEADER_ANCHORS: [(u32, u32); 3] = [(250, 100), (30, 130), (250, 240)];
+/// Background samples away from text and the item art. The header is warm
+/// orange-brown for 5★ and purple for 4★; the body is cream for every
+/// rarity. Anything else means no artifact panel is showing.
+pub const HEADER_ANCHORS: [(u32, u32); 2] = [(250, 20), (250, 240)];
+pub const BODY_ANCHOR: (u32, u32) = (250, 300);
