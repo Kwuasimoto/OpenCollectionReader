@@ -28,8 +28,8 @@ pip install -r requirements.txt
 ## Train
 
 ```
-python train.py --split even     # honest number: train on even ids, validate on odd
-python train.py --split all      # ship: train on everything
+python -u train.py --split even  # honest number: train on even ids, validate on odd
+python -u train.py --split all   # ship: train on everything
 ```
 
 Outputs `models/genshin.onnx` and `models/genshin.charset.txt` at the repo

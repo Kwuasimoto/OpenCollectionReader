@@ -71,22 +71,67 @@ pub fn decode(logits: &[f32], classes: usize, charset: &[char]) -> String {
     out
 }
 
-/// Grayscale, text dark on light, `INPUT_H` tall, padded to `INPUT_W`.
+/// Grayscale, text black on white, `INPUT_H` tall, padded to `INPUT_W`.
 /// Returns the image and the width the text actually occupies.
+///
+/// Every line reaches the model the same way regardless of what it was
+/// drawn on: light-on-dark regions are inverted, the level badge is cut
+/// out of its cream surround, and a per-line contrast stretch maps the
+/// background (median) to white and the darkest ink (2nd percentile) to
+/// black. Lines with no contrast (empty rows) come out plain white.
 pub fn prepare(region: Region, crop: &RgbaImage) -> (GrayImage, u32) {
     let mut gray = imageops::grayscale(crop);
+    if region.ground == Ground::Badge {
+        gray = badge_only(&gray);
+    }
     if matches!(region.ground, Ground::Header | Ground::Badge) {
         for p in gray.pixels_mut() {
             p.0[0] = 255 - p.0[0];
         }
     }
+    stretch_contrast(&mut gray);
     let scale = INPUT_H as f32 / gray.height() as f32;
     let width = ((gray.width() as f32 * scale).round() as u32).clamp(1, INPUT_W);
     let resized = imageops::resize(&gray, width, INPUT_H, imageops::FilterType::Triangle);
-    let background = *resized.get_pixel(0, 0);
-    let mut out = GrayImage::from_pixel(INPUT_W, INPUT_H, background);
+    let mut out = GrayImage::from_pixel(INPUT_W, INPUT_H, image::Luma([255]));
     imageops::overlay(&mut out, &resized, 0, 0);
     (out, width)
+}
+
+/// The dark badge's bounding box, so the cream around it never becomes ink.
+fn badge_only(gray: &GrayImage) -> GrayImage {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, p) in gray.enumerate_pixels() {
+        if p.0[0] < 100 {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+    }
+    if x0 == u32::MAX || x1 - x0 < 8 || y1 - y0 < 8 {
+        return gray.clone();
+    }
+    imageops::crop_imm(gray, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image()
+}
+
+/// Median → 255, 2nd percentile → 0, clamped. No-contrast lines → white.
+fn stretch_contrast(gray: &mut GrayImage) {
+    let mut values: Vec<u8> = gray.pixels().map(|p| p.0[0]).collect();
+    values.sort_unstable();
+    let background = values[values.len() / 2];
+    let ink = values[values.len() / 50];
+    if background.saturating_sub(ink) < 20 {
+        for p in gray.pixels_mut() {
+            p.0[0] = 255;
+        }
+        return;
+    }
+    let range = f32::from(background - ink);
+    for p in gray.pixels_mut() {
+        let v = (f32::from(p.0[0].saturating_sub(ink)) / range * 255.0).round();
+        p.0[0] = v.clamp(0.0, 255.0) as u8;
+    }
 }
 
 impl TextRecognizer for CrnnRecognizer {
