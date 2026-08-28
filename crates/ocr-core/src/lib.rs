@@ -5,6 +5,7 @@
 
 pub mod layout;
 pub mod model;
+pub mod ocr;
 pub mod vocab;
 
 pub use model::{Artifact, GoodFile, Substat};
