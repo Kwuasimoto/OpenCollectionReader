@@ -3,9 +3,9 @@
 
 use crate::capture::{self, CaptureError, PanelSink};
 use crate::detect::Detector;
-use crate::model::Artifact;
-use crate::ocr::{self, TextRecognizer};
-use crate::profile::GameProfile;
+use crate::model::{Artifact, Weapon};
+use crate::ocr::{self, PanelText, TextRecognizer};
+use crate::profile::{GameProfile, Kind};
 use crate::store::{Store, Upsert};
 use image::RgbaImage;
 use serde::Serialize;
@@ -57,6 +57,16 @@ pub enum Event {
     Duplicate {
         name: String,
         artifact: Artifact,
+    },
+    WeaponLogged {
+        name: String,
+        weapon: Weapon,
+        session_count: usize,
+        total_count: usize,
+    },
+    WeaponDuplicate {
+        name: String,
+        weapon: Weapon,
     },
     Rejected {
         reason: String,
@@ -138,6 +148,7 @@ pub fn start(
                     recognizer,
                     detector: Detector::new(profile),
                     session_count: 0,
+                    weapon_session_count: 0,
                     sample_count,
                     state: State::Searching,
                     sink: Box::new(sink),
@@ -165,6 +176,7 @@ struct Session {
     recognizer: Box<dyn TextRecognizer + Send>,
     detector: Detector,
     session_count: usize,
+    weapon_session_count: usize,
     sample_count: usize,
     state: State,
     sink: Sink,
@@ -195,21 +207,27 @@ impl Session {
             Err(e) => return self.reject(format!("ocr: {e}"), &panel),
         };
         log::debug!("panel text: {text:?}");
-        let artifact = match (self.profile.parse)(&self.profile.regions, &text, &panel) {
+        match (self.profile.kind_of)(&text.slot) {
+            Some(Kind::Artifact) => self.on_artifact(text, &panel, started),
+            Some(Kind::Weapon) => self.on_weapon(&panel, started),
+            // Gadgets and other cards share the panel layout; clicking them
+            // is normal, not a failure.
+            None => log::debug!("skipped: not an item panel (second line reads {:?})", text.slot),
+        }
+    }
+
+    fn on_artifact(&mut self, text: PanelText, panel: &RgbaImage, started: Instant) {
+        let artifact = match (self.profile.parse)(&self.profile.regions, &text, panel) {
             Ok(artifact) => artifact,
             Err(e @ crate::profile::ParseError::NotAnArtifact(_)) => {
-                // Weapons, gadgets and other cards share the panel layout;
-                // clicking them is normal, not a failure.
                 log::debug!("skipped: {e}");
                 return;
             }
-            Err(e) => return self.reject(format!("{e} — text: {text:?}"), &panel),
+            Err(e) => return self.reject(format!("{e} — text: {text:?}"), panel),
         };
         match self.store.upsert(artifact.clone()) {
             Upsert::Inserted => {
-                if let Err(e) = self.store.save(&self.cfg.output) {
-                    log::error!("save failed: {e}");
-                    (self.sink)(Event::Rejected { reason: format!("save failed: {e}"), reject_path: None });
+                if !self.save() {
                     return;
                 }
                 self.session_count += 1;
@@ -232,6 +250,61 @@ impl Session {
             Upsert::Duplicate => {
                 log::info!("duplicate {} {} (already in file)", text.name, artifact.slot_key);
                 (self.sink)(Event::Duplicate { name: text.name, artifact });
+            }
+        }
+    }
+
+    fn on_weapon(&mut self, panel: &RgbaImage, started: Instant) {
+        let text = match ocr::read_weapon_panel(self.recognizer.as_ref(), self.profile, panel) {
+            Ok(text) => text,
+            Err(e) => return self.reject(format!("ocr: {e}"), panel),
+        };
+        log::debug!("weapon text: {text:?}");
+        let weapon = match (self.profile.parse_weapon)(&self.profile.regions, &self.profile.weapon_regions, &text, panel) {
+            Ok(weapon) => weapon,
+            Err(e @ crate::profile::ParseError::NotAWeapon(_)) => {
+                log::debug!("skipped: {e}");
+                return;
+            }
+            Err(e) => return self.reject(format!("{e} — text: {text:?}"), panel),
+        };
+        match self.store.upsert_weapon(weapon.clone()) {
+            Upsert::Inserted => {
+                if !self.save() {
+                    return;
+                }
+                self.weapon_session_count += 1;
+                log::info!(
+                    "logged weapon {} Lv.{} R{} [{} total] in {}ms",
+                    text.name,
+                    weapon.level,
+                    weapon.refinement,
+                    self.store.weapon_count(),
+                    started.elapsed().as_millis()
+                );
+                (self.sink)(Event::WeaponLogged {
+                    name: text.name,
+                    weapon,
+                    session_count: self.weapon_session_count,
+                    total_count: self.store.weapon_count(),
+                });
+            }
+            Upsert::Duplicate => {
+                log::info!("duplicate weapon {} (already in file)", text.name);
+                (self.sink)(Event::WeaponDuplicate { name: text.name, weapon });
+            }
+        }
+    }
+
+    /// Writes the store; a failed write is reported and logged, and the
+    /// item stays in memory for the next attempt.
+    fn save(&mut self) -> bool {
+        match self.store.save(&self.cfg.output) {
+            Ok(()) => true,
+            Err(e) => {
+                log::error!("save failed: {e}");
+                (self.sink)(Event::Rejected { reason: format!("save failed: {e}"), reject_path: None });
+                false
             }
         }
     }

@@ -1,6 +1,6 @@
 //! The GOOD file on disk, with exact-match dedup.
 
-use crate::model::{Artifact, GoodFile};
+use crate::model::{Artifact, GoodFile, Weapon};
 use std::path::Path;
 use thiserror::Error;
 
@@ -71,6 +71,17 @@ impl Store {
         }
     }
 
+    /// Same rule for weapons: identical key, level, ascension, refinement,
+    /// location and lock is the same weapon seen again.
+    pub fn upsert_weapon(&mut self, weapon: Weapon) -> Upsert {
+        if self.file.weapons.contains(&weapon) {
+            Upsert::Duplicate
+        } else {
+            self.file.weapons.push(weapon);
+            Upsert::Inserted
+        }
+    }
+
     /// Writes via a temp file + rename so a crash mid-write cannot truncate
     /// the user's collection.
     pub fn save(&self, path: &Path) -> Result<(), StoreError> {
@@ -98,6 +109,14 @@ impl Store {
 
     pub fn artifacts(&self) -> &[Artifact] {
         &self.file.artifacts
+    }
+
+    pub fn weapon_count(&self) -> usize {
+        self.file.weapons.len()
+    }
+
+    pub fn weapons(&self) -> &[Weapon] {
+        &self.file.weapons
     }
 }
 
@@ -132,6 +151,21 @@ mod tests {
         assert_eq!(store.upsert(piece("Xiangling")), Upsert::Inserted);
         assert_eq!(store.upsert(piece("Xiangling")), Upsert::Duplicate);
         assert_eq!(store.len(), 1);
+    }
+
+    #[test]
+    fn weapons_dedup_and_survive_a_save() {
+        let w = Weapon { key: "SkywardHarp".into(), level: 90, ascension: 6, refinement: 1, location: "Ganyu".into(), lock: true };
+        let mut store = Store::new();
+        assert_eq!(store.upsert_weapon(w.clone()), Upsert::Inserted);
+        assert_eq!(store.upsert_weapon(w.clone()), Upsert::Duplicate);
+        let path = temp_path("weapons");
+        store.save(&path).unwrap();
+        let reloaded = Store::load(&path).unwrap();
+        assert_eq!(reloaded.weapons(), &[w]);
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(json["weapons"][0]["key"], "SkywardHarp");
+        assert!(json["artifacts"].as_array().unwrap().is_empty());
     }
 
     #[test]

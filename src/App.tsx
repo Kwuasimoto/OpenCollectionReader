@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArtifactCard } from "./ArtifactCard";
+import { WeaponCard } from "./WeaponCard";
 import { LogPane } from "./LogPane";
 import { Review } from "./Review";
 import {
@@ -16,13 +17,16 @@ import {
   samplesDir,
 } from "./lib/commands";
 import { onPipelineEvent, type Artifact, type PipelineState } from "./lib/events";
+import type { Weapon } from "./lib/commands";
 
 const OUTPUT_KEY = "outputPath";
 const RECORD_KEY = "recordSamples";
 
 type Tab = "scan" | "review" | "log";
 type Status = { state: PipelineState; detail: string };
-type Last = { name: string; artifact: Artifact; note?: string };
+type Last =
+  | { kind: "artifact"; name: string; artifact: Artifact; note?: string }
+  | { kind: "weapon"; name: string; weapon: Weapon; note?: string };
 
 const DOT: Record<PipelineState, string> = {
   watching: "bg-emerald-400",
@@ -54,6 +58,7 @@ export default function App() {
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState<Status>({ state: "stopped", detail: "Idle" });
   const [counts, setCounts] = useState({ session: 0, total: 0 });
+  const [weaponCounts, setWeaponCounts] = useState<{ session: number; total: number | null }>({ session: 0, total: null });
   const [last, setLast] = useState<Last | null>(null);
   const [lastRejected, setLastRejected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,11 +81,18 @@ export default function App() {
           if (e.state === "stopped") setRunning(false);
           break;
         case "artifact-logged":
-          setLast({ name: e.name, artifact: e.artifact });
+          setLast({ kind: "artifact", name: e.name, artifact: e.artifact });
           setCounts({ session: e.sessionCount, total: e.totalCount });
           break;
         case "duplicate":
-          setLast({ name: e.name, artifact: e.artifact, note: "already in file" });
+          setLast({ kind: "artifact", name: e.name, artifact: e.artifact, note: "already in file" });
+          break;
+        case "weapon-logged":
+          setLast({ kind: "weapon", name: e.name, weapon: e.weapon });
+          setWeaponCounts({ session: e.sessionCount, total: e.totalCount });
+          break;
+        case "weapon-duplicate":
+          setLast({ kind: "weapon", name: e.name, weapon: e.weapon, note: "already in file" });
           break;
         case "rejected":
           setLastRejected(e.reason);
@@ -118,6 +130,7 @@ export default function App() {
     store(OUTPUT_KEY, outputPath);
     setRunning(true);
     setCounts({ session: 0, total: r.data });
+    setWeaponCounts({ session: 0, total: null });
     setStatus({ state: "searching", detail: "Looking for Genshin Impact…" });
   };
 
@@ -206,6 +219,15 @@ export default function App() {
             <span>
               In file: <span className="font-semibold">{counts.total}</span>
             </span>
+            <span className="text-neutral-400">
+              Weapons: <span className="font-semibold text-neutral-200">{weaponCounts.session}</span>
+              {weaponCounts.total !== null && (
+                <>
+                  {" "}
+                  / <span className="font-semibold text-neutral-200">{weaponCounts.total}</span> in file
+                </>
+              )}
+            </span>
             <label className="flex items-center gap-2 text-neutral-300" title="Save every panel seen to the samples folder, for training a model">
               <input type="checkbox" checked={recordSamples} onChange={toggleRecord} disabled={running} />
               Record panels for training
@@ -225,10 +247,14 @@ export default function App() {
 
           <section>
             {last ? (
-              <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
+              last.kind === "artifact" ? (
+                <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
+              ) : (
+                <WeaponCard name={last.name} weapon={last.weapon} note={last.note} />
+              )
             ) : (
               <div className="rounded border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
-                No artifacts yet. Open Bag → Artifacts in game, press Start, then click through your pieces.
+                Nothing logged yet. Open Bag → Artifacts or Weapons in game, press Start, then click through your items.
               </div>
             )}
           </section>

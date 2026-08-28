@@ -53,6 +53,8 @@ pub struct GoodFile {
     pub source: String,
     #[serde(default, with = "wire")]
     pub artifacts: Vec<Artifact>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weapons: Vec<Weapon>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -68,6 +70,7 @@ impl GoodFile {
             version: Self::VERSION,
             source: Self::SOURCE.into(),
             artifacts: Vec::new(),
+            weapons: Vec::new(),
             extra: serde_json::Map::new(),
         }
     }

@@ -487,6 +487,9 @@ mod tests {
         for line in labels.lines().filter(|l| !l.trim().is_empty()) {
             let row: serde_json::Value = serde_json::from_str(line).unwrap();
             let a = &row["artifact"];
+            if a.is_null() {
+                continue; // weapons and negatives share the corpus
+            }
             let key = a["mainStatKey"].as_str().unwrap();
             let rarity = a["rarity"].as_u64().unwrap() as u8;
             let level = a["level"].as_u64().unwrap() as u8;
