@@ -25,9 +25,45 @@ pub enum OcrError {
     },
 }
 
+/// One region's text plus how sure the engine is about its least certain
+/// character (1.0 for engines that do not report confidence).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recognized {
+    pub text: String,
+    pub confidence: f32,
+}
+
+/// Below this, a region's text is not trusted. Whether that rejects the
+/// panel is the parser's call — it knows which regions it actually uses.
+pub const MIN_CONFIDENCE: f32 = 0.5;
+
+/// Per-region confidence, parallel to the fields of [`PanelText`]: the
+/// lowest per-character probability the engine reported for that region.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Confidence {
+    pub name: f32,
+    pub slot: f32,
+    pub main_label: f32,
+    pub main_value: f32,
+    pub level: f32,
+    pub rows: Vec<f32>,
+    pub equipped: f32,
+}
+
+impl Default for Confidence {
+    fn default() -> Self {
+        Self { name: 1.0, slot: 1.0, main_label: 1.0, main_value: 1.0, level: 1.0, rows: Vec::new(), equipped: 1.0 }
+    }
+}
+
 pub trait TextRecognizer {
     /// Text in one region, given its raw crop. Lines joined by a space.
-    fn recognize(&self, region: Region, crop: &RgbaImage) -> Result<String, OcrError>;
+    fn recognize(&self, region: Region, crop: &RgbaImage) -> Result<String, OcrError> {
+        self.recognize_with_confidence(region, crop).map(|r| r.text)
+    }
+
+    /// Like [`recognize`](Self::recognize), with the engine's confidence.
+    fn recognize_with_confidence(&self, region: Region, crop: &RgbaImage) -> Result<Recognized, OcrError>;
 }
 
 /// The recognizer the profile asks for: the game's line model when it has
@@ -47,7 +83,7 @@ pub fn build_recognizer(profile: &GameProfile) -> Result<Box<dyn TextRecognizer 
 }
 
 /// Raw strings from each panel region, trimmed, before any parsing.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PanelText {
     pub name: String,
     pub slot: String,
@@ -58,6 +94,22 @@ pub struct PanelText {
     pub rows: Vec<String>,
     /// `""` when the "Equipped:" strip is absent.
     pub equipped: String,
+    pub confidence: Confidence,
+}
+
+impl Default for PanelText {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            slot: String::new(),
+            main_label: String::new(),
+            main_value: String::new(),
+            level: String::new(),
+            rows: Vec::new(),
+            equipped: String::new(),
+            confidence: Confidence::default(),
+        }
+    }
 }
 
 pub fn crop(panel: &RgbaImage, region: Region) -> RgbaImage {
@@ -83,22 +135,41 @@ pub fn read_panel(ocr: &dyn TextRecognizer, profile: &GameProfile, panel: &RgbaI
         return Err(OcrError::WrongPanelSize { got_w, got_h, want_w, want_h });
     }
     let regions = &profile.regions;
-    let read = |region: Region| -> Result<String, OcrError> {
-        ocr.recognize(region, &crop(panel, region)).map(|s| s.trim().to_string())
+    let read = |region: Region| -> Result<(String, f32), OcrError> {
+        let r = ocr.recognize_with_confidence(region, &crop(panel, region))?;
+        Ok((r.text.trim().to_string(), r.confidence))
     };
     let mut rows = Vec::with_capacity(regions.body_rows);
+    let mut row_confidence = Vec::with_capacity(regions.body_rows);
     for i in 0..regions.body_rows {
-        rows.push(read(regions.body_row(i))?);
+        let (text, c) = read(regions.body_row(i))?;
+        rows.push(text);
+        row_confidence.push(c);
     }
-    let equipped = if has_equipped_strip(regions, panel) { read(regions.equipped)? } else { String::new() };
+    let (equipped, equipped_c) =
+        if has_equipped_strip(regions, panel) { read(regions.equipped)? } else { (String::new(), 1.0) };
+    let (name, name_c) = read(regions.name)?;
+    let (slot, slot_c) = read(regions.slot)?;
+    let (main_label, main_label_c) = read(regions.main_label)?;
+    let (main_value, main_value_c) = read(regions.main_value)?;
+    let (level, level_c) = read(regions.level)?;
     Ok(PanelText {
-        name: read(regions.name)?,
-        slot: read(regions.slot)?,
-        main_label: read(regions.main_label)?,
-        main_value: read(regions.main_value)?,
-        level: read(regions.level)?,
+        name,
+        slot,
+        main_label,
+        main_value,
+        level,
         rows,
         equipped,
+        confidence: Confidence {
+            name: name_c,
+            slot: slot_c,
+            main_label: main_label_c,
+            main_value: main_value_c,
+            level: level_c,
+            rows: row_confidence,
+            equipped: equipped_c,
+        },
     })
 }
 
@@ -158,6 +229,10 @@ impl WindowsOcr {
 
 #[cfg(feature = "windows-ocr")]
 impl TextRecognizer for WindowsOcr {
+    fn recognize_with_confidence(&self, region: Region, crop: &RgbaImage) -> Result<Recognized, OcrError> {
+        self.recognize(region, crop).map(|text| Recognized { text, confidence: 1.0 })
+    }
+
     fn recognize(&self, region: Region, crop: &RgbaImage) -> Result<String, OcrError> {
         use windows::{
             Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap},
@@ -218,9 +293,11 @@ mod tests {
     /// a real engine.
     struct RegionEcho;
     impl TextRecognizer for RegionEcho {
-        fn recognize(&self, region: Region, crop: &RgbaImage) -> Result<String, OcrError> {
+        fn recognize_with_confidence(&self, region: Region, crop: &RgbaImage) -> Result<Recognized, OcrError> {
             assert_eq!((crop.width(), crop.height()), (region.rect.w, region.rect.h));
-            Ok(format!(" {},{} ", region.rect.x, region.rect.y))
+            // The level region is the "least confident" so the plumbing is visible.
+            let confidence = if region.rect == GENSHIN.regions.level.rect { 0.3 } else { 0.9 };
+            Ok(Recognized { text: format!(" {},{} ", region.rect.x, region.rect.y), confidence })
         }
     }
 
@@ -242,6 +319,10 @@ mod tests {
         assert_eq!(text.rows[0], at(regions.body_row(0)));
         assert_eq!(text.rows[6], at(regions.body_row(6)));
         assert_eq!(text.equipped, "", "white panel has no equipped strip");
+        assert_eq!(text.confidence.level, 0.3);
+        assert_eq!(text.confidence.slot, 0.9);
+        assert_eq!(text.confidence.rows.len(), regions.body_rows);
+        assert_eq!(text.confidence.equipped, 1.0, "absent strip is not a confidence problem");
     }
 
     #[test]

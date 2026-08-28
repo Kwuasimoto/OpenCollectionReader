@@ -5,7 +5,7 @@
 //! Preprocessing here must match `training/dataset.py` exactly.
 
 use crate::layout::{Ground, Region};
-use crate::ocr::{OcrError, TextRecognizer};
+use crate::ocr::{OcrError, Recognized, TextRecognizer};
 use crate::profile::GameProfile;
 use image::{GrayImage, RgbaImage, imageops};
 use std::sync::Arc;
@@ -53,22 +53,53 @@ impl CrnnRecognizer {
 }
 
 /// Greedy CTC decode of `[T, C]` log-probabilities: best class per step,
-/// collapse repeats, drop blanks (class 0).
-pub fn decode(logits: &[f32], classes: usize, charset: &[char]) -> String {
-    let mut out = String::new();
+/// collapse repeats, drop blanks (class 0). Also returns the lowest
+/// probability among the emitted characters — the line's weakest link —
+/// so callers can refuse to trust a guess. Empty output has confidence 1.
+pub fn decode(logits: &[f32], classes: usize, charset: &[char]) -> Recognized {
+    let mut text = String::new();
+    let mut confidence = 1.0f32;
     let mut prev = 0usize;
     for step in logits.chunks_exact(classes) {
-        let (best, _) = step.iter().enumerate().fold((0, f32::NEG_INFINITY), |acc, (i, &v)| {
+        let (best, log_p) = step.iter().enumerate().fold((0, f32::NEG_INFINITY), |acc, (i, &v)| {
             if v > acc.1 { (i, v) } else { acc }
         });
         if best != 0 && best != prev {
             if let Some(&ch) = charset.get(best - 1) {
-                out.push(ch);
+                text.push(ch);
+                confidence = confidence.min(log_p.exp());
             }
         }
         prev = best;
     }
-    out
+    Recognized { text, confidence }
+}
+
+/// Text lines in a crop, as `(y0, y1)` row ranges of the grayscale image:
+/// maximal runs of rows holding ink, ignoring runs under 6px. Wrapped piece
+/// names put two lines in one region; each is read on its own.
+pub fn text_bands(gray: &GrayImage) -> Vec<(u32, u32)> {
+    let mut values: Vec<u8> = gray.pixels().map(|p| p.0[0]).collect();
+    values.sort_unstable();
+    let background = values[values.len() / 2];
+    let ink_threshold = background.saturating_sub(60);
+    let row_has_ink = |y: u32| (0..gray.width()).any(|x| gray.get_pixel(x, y).0[0] < ink_threshold);
+    let mut bands = Vec::new();
+    let mut start = None;
+    for y in 0..=gray.height() {
+        let ink = y < gray.height() && row_has_ink(y);
+        match (start, ink) {
+            (None, true) => start = Some(y),
+            (Some(y0), false) => {
+                if y - y0 >= 6 {
+                    bands.push((y0, y));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    bands
 }
 
 /// Grayscale, text black on white, `INPUT_H` tall, padded to `INPUT_W`.
@@ -134,8 +165,8 @@ fn stretch_contrast(gray: &mut GrayImage) {
     }
 }
 
-impl TextRecognizer for CrnnRecognizer {
-    fn recognize(&self, region: Region, crop: &RgbaImage) -> Result<String, OcrError> {
+impl CrnnRecognizer {
+    fn run(&self, region: Region, crop: &RgbaImage) -> Result<Recognized, OcrError> {
         let (img, _) = prepare(region, crop);
         let data: Vec<f32> = img.pixels().map(|p| (f32::from(p.0[0]) / 255.0 - 0.5) / 0.5).collect();
         let input = tract_ndarray::Array4::from_shape_vec((1, 1, INPUT_H as usize, INPUT_W as usize), data)
@@ -151,6 +182,30 @@ impl TextRecognizer for CrnnRecognizer {
         let classes = *view.shape().last().unwrap_or(&1);
         let flat: Vec<f32> = view.iter().copied().collect();
         Ok(decode(&flat, classes, &self.charset))
+    }
+}
+
+impl TextRecognizer for CrnnRecognizer {
+    fn recognize_with_confidence(&self, region: Region, crop: &RgbaImage) -> Result<Recognized, OcrError> {
+        // A region holding several text lines (a wrapped name) is read one
+        // line at a time; a single band is the common case.
+        let gray = imageops::grayscale(crop);
+        let bands = text_bands(&gray);
+        if bands.len() < 2 {
+            return self.run(region, crop);
+        }
+        let mut parts = Vec::with_capacity(bands.len());
+        let mut confidence = 1.0f32;
+        for (y0, y1) in bands {
+            let pad = 2u32;
+            let top = y0.saturating_sub(pad);
+            let bottom = (y1 + pad).min(crop.height());
+            let line = imageops::crop_imm(crop, 0, top, crop.width(), bottom - top).to_image();
+            let read = self.run(region, &line)?;
+            confidence = confidence.min(read.confidence);
+            parts.push(read.text);
+        }
+        Ok(Recognized { text: parts.join(" "), confidence })
     }
 }
 
@@ -190,6 +245,28 @@ mod tests {
             [0.0, 0.1, 0.9], // b
         ];
         let flat: Vec<f32> = steps.iter().flatten().copied().collect();
-        assert_eq!(decode(&flat, 3, &charset), "aab");
+        assert_eq!(decode(&flat, 3, &charset).text, "aab");
+    }
+
+    #[test]
+    fn confidence_is_the_weakest_character() {
+        let charset = ['a'];
+        // log-probs per step: confident 'a', blank, hesitant 'a'.
+        let flat = vec![(0.05f32).ln(), (0.95f32).ln(), (0.9f32).ln(), (0.1f32).ln(), (0.45f32).ln(), (0.55f32).ln()];
+        let out = decode(&flat, 2, &charset);
+        assert_eq!(out.text, "aa");
+        assert!((out.confidence - 0.55).abs() < 1e-5, "{}", out.confidence);
+    }
+
+    #[test]
+    fn two_stacked_lines_make_two_bands() {
+        let mut gray = GrayImage::from_pixel(40, 40, image::Luma([230]));
+        for y in (4..14).chain(24..34) {
+            for x in 5..30 {
+                gray.put_pixel(x, y, image::Luma([40]));
+            }
+        }
+        assert_eq!(text_bands(&gray), vec![(4, 14), (24, 34)]);
+        assert!(text_bands(&GrayImage::from_pixel(40, 40, image::Luma([230]))).is_empty());
     }
 }

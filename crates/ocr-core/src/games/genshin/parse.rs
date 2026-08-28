@@ -6,21 +6,38 @@
 
 use super::vocab;
 use crate::model::{Artifact, Substat};
-use crate::ocr::PanelText;
+use crate::ocr::{MIN_CONFIDENCE, PanelText};
 use crate::profile::{ParseError, Regions};
 use image::RgbaImage;
 
 pub fn parse(regions: &Regions, text: &PanelText, panel: &RgbaImage) -> Result<Artifact, ParseError> {
+    // The name is display-only; every other region has to be read with
+    // confidence before its text is trusted.
+    let c = &text.confidence;
+    confident("slot", c.slot)?;
+    confident("main_label", c.main_label)?;
+    confident("main_value", c.main_value)?;
+    confident("level", c.level)?;
+    if !text.equipped.is_empty() {
+        confident("equipped", c.equipped)?;
+    }
     let slot_key = vocab::snap_slot(&text.slot).ok_or_else(|| unknown("slot", &text.slot))?;
-    let (_, main_percent) = parse_value("main stat value", &text.main_value)?;
+    let (main_shown, main_percent) = parse_value("main stat value", &text.main_value)?;
     let main_stat_key = stat_key("main stat", &text.main_label, main_percent)?;
     let level = parse_level(&text.level)?;
     let rarity = rarity_from_stars(regions, panel);
     if !(1..=5).contains(&rarity) {
         return Err(ParseError::BadRarity(rarity));
     }
+    // The main stat value is a fixed function of stat, rarity and level, so
+    // a misread digit in any of the three shows up here.
+    if let Some(expected) = expected_main_value(&main_stat_key, rarity, level)
+        && !close(expected, main_shown, &main_stat_key)
+    {
+        return Err(ParseError::MainStatMismatch { key: main_stat_key, rarity, level, shown: main_shown, expected });
+    }
     let lock = is_locked(regions, panel);
-    let (substats, set_key) = parse_rows(&text.rows, rarity)?;
+    let (substats, set_key) = parse_rows(&text.rows, &text.confidence.rows, rarity)?;
 
     Ok(Artifact {
         set_key: set_key.into(),
@@ -38,16 +55,25 @@ fn unknown(what: &'static str, text: &str) -> ParseError {
     ParseError::UnknownName { what, text: text.to_string() }
 }
 
+fn confident(region: &str, confidence: f32) -> Result<(), ParseError> {
+    if confidence < MIN_CONFIDENCE {
+        return Err(ParseError::LowConfidence { region: region.to_string(), confidence });
+    }
+    Ok(())
+}
+
 /// Body rows top to bottom: substats (`• Label+value`, optionally followed
 /// by `(unactivated)` on the same or the next row), then the set name, then
-/// bonus text that is ignored.
-fn parse_rows(rows: &[String], rarity: u8) -> Result<(Vec<Substat>, &'static str), ParseError> {
+/// bonus text that is ignored — so only rows up to the set name need to
+/// have been read confidently.
+fn parse_rows(rows: &[String], confidence: &[f32], rarity: u8) -> Result<(Vec<Substat>, &'static str), ParseError> {
     let mut substats: Vec<Substat> = Vec::new();
-    for row in rows {
+    for (i, row) in rows.iter().enumerate() {
         let line = clean_row(row);
         if line.is_empty() {
             continue;
         }
+        confident(&format!("row{i}"), confidence.get(i).copied().unwrap_or(1.0))?;
         if line.contains('+') && line.chars().any(|c| c.is_ascii_digit()) {
             substats.push(parse_substat(&line, rarity)?);
         } else if is_unactivated_marker(&line) {
@@ -201,6 +227,50 @@ pub fn is_locked(regions: &Regions, panel: &RgbaImage) -> bool {
     total > 0 && coral as f32 / total as f32 >= 0.08
 }
 
+/// Main stat at +0 and at max level, for 5★ (+20) and 4★ (+16). Values in
+/// between are linear; the game rounds to what it displays.
+fn main_stat_range(key: &str, rarity: u8) -> Option<(f64, f64, u8)> {
+    let (five, four) = match key {
+        "hp" => ((717.0, 4780.0), (645.0, 3571.0)),
+        "atk" => ((47.0, 311.0), (42.0, 232.0)),
+        "hp_" | "atk_" | "anemo_dmg_" | "geo_dmg_" | "electro_dmg_" | "hydro_dmg_" | "pyro_dmg_" | "cryo_dmg_"
+        | "dendro_dmg_" => ((7.0, 46.6), (6.3, 34.8)),
+        "def_" | "physical_dmg_" => ((8.7, 58.3), (7.9, 43.5)),
+        "eleMas" => ((28.0, 187.0), (25.0, 139.0)),
+        "enerRech_" => ((7.8, 51.8), (7.0, 38.7)),
+        "critRate_" => ((4.7, 31.1), (4.2, 23.2)),
+        "critDMG_" => ((9.3, 62.2), (8.4, 46.4)),
+        "heal_" => ((5.4, 35.9), (4.8, 26.8)),
+        _ => return None,
+    };
+    match rarity {
+        5 => Some((five.0, five.1, 20)),
+        4 => Some((four.0, four.1, 16)),
+        _ => None,
+    }
+}
+
+/// What the main stat should display at this level, before rounding.
+/// `None` when there is no table (rarity ≤ 3) — those are accepted as-is.
+pub fn expected_main_value(key: &str, rarity: u8, level: u8) -> Option<f64> {
+    let (v0, vmax, lmax) = main_stat_range(key, rarity)?;
+    // A level past the rarity's cap is itself a misread; return a value
+    // that cannot match.
+    if level > lmax {
+        return Some(f64::INFINITY);
+    }
+    Some(v0 + (vmax - v0) * f64::from(level) / f64::from(lmax))
+}
+
+/// Within a display unit: the game rounds each level's value on its own,
+/// so the linear estimate can be up to ~0.06 off for percent stats (5★ ATK%
+/// +18 shows 42.7, linear says 42.64). A level step is ≥1.9 for percent
+/// and ≥12 for flat stats, so misread levels are still caught.
+fn close(expected: f64, shown: f64, key: &str) -> bool {
+    let tolerance = if key.ends_with('_') { 0.11 } else { 0.6 };
+    (expected - shown).abs() <= tolerance
+}
+
 /// Per-roll values, lowest to highest. 4★ rolls are 0.8× the 5★ ones.
 fn roll_values(key: &str, rarity: u8) -> Option<[f64; 4]> {
     let five: [f64; 4] = match key {
@@ -217,7 +287,8 @@ fn roll_values(key: &str, rarity: u8) -> Option<[f64; 4]> {
     };
     match rarity {
         5 => Some(five),
-        4 => Some(five.map(|v| v * 0.8)),
+        // The game keeps two decimals per roll (6.56 × 0.8 = 5.248 → 5.25).
+        4 => Some(five.map(|v| (v * 0.8 * 100.0).round() / 100.0)),
         _ => None,
     }
 }
@@ -282,6 +353,7 @@ mod tests {
                 "+20%",
             ]),
             equipped: "Equipped: Xiangling".into(),
+            ..PanelText::default()
         }
     }
 
@@ -332,11 +404,11 @@ mod tests {
     #[test]
     fn three_and_two_substats_end_at_the_set_name() {
         let three = rows(&["• CRIT Rate+6.6%", "• Hp+4.1%", "• ATK+49", "Emblem of Severed Fate:", "?2-Piece Set: Energy Recharge"]);
-        let (subs, set) = parse_rows(&three, 5).unwrap();
+        let (subs, set) = parse_rows(&three, &[], 5).unwrap();
         assert_eq!((subs.len(), set), (3, "EmblemOfSeveredFate"));
 
         let two = rows(&["• HP+4.7%", "• DEF+4.1%", "Emblem of Severed Fate:", "?2-Piece Set: Energy Recharge", "+20%", "", ""]);
-        let (subs, set) = parse_rows(&two, 4).unwrap();
+        let (subs, set) = parse_rows(&two, &[], 4).unwrap();
         assert_eq!(subs, vec![sub("hp_", 4.7), sub("def_", 4.1)]);
         assert_eq!(set, "EmblemOfSeveredFate");
     }
@@ -344,12 +416,12 @@ mod tests {
     #[test]
     fn unactivated_inline_and_wrapped() {
         let inline = rows(&["• DEF+23", "• DEF+7.3% (unactivated)", "Deepwood Memories:"]);
-        let (subs, _) = parse_rows(&inline, 5).unwrap();
+        let (subs, _) = parse_rows(&inline, &[], 5).unwrap();
         assert_eq!(subs[1], Substat { key: "def_".into(), value: 7.3, unactivated: true });
         assert!(!subs[0].unactivated);
 
         let wrapped = rows(&["• HP+5.3%", "• Energy Recharge+4.5%", "(unactivated)", "Emblem of Severed Fate:", "?2-Piece"]);
-        let (subs, set) = parse_rows(&wrapped, 5).unwrap();
+        let (subs, set) = parse_rows(&wrapped, &[], 5).unwrap();
         assert_eq!(subs.len(), 2);
         assert!(subs[1].unactivated && !subs[0].unactivated);
         assert_eq!(set, "EmblemOfSeveredFate");
@@ -358,7 +430,7 @@ mod tests {
     #[test]
     fn missing_set_name_is_an_error() {
         let bad = rows(&["• DEF+23", "• ATK+14", "", "", "", "", ""]);
-        assert!(matches!(parse_rows(&bad, 5), Err(ParseError::NoSetName(_))));
+        assert!(matches!(parse_rows(&bad, &[], 5), Err(ParseError::NoSetName(_))));
     }
 
     #[test]
@@ -403,6 +475,65 @@ mod tests {
         assert_eq!(stat_key("main stat", "HP", true), Ok("hp_".into()));
         assert_eq!(stat_key("main stat", "Energy Recharge", true), Ok("enerRech_".into()));
         assert_eq!(stat_key("main stat", "Elemental Mastery", false), Ok("eleMas".into()));
+    }
+
+    #[test]
+    fn main_stat_mismatch_rejected() {
+        let mut text = storm_cage_text();
+        text.main_value = "57.8%".into(); // ER sands +20 is always 51.8%
+        assert!(matches!(
+            parse(regions(), &text, &fixture()),
+            Err(ParseError::MainStatMismatch { level: 20, rarity: 5, .. })
+        ));
+        text.main_value = "51.8%".into();
+        text.level = "+19".into(); // 51.8% at +19 is impossible → the level was misread
+        assert!(matches!(parse(regions(), &text, &fixture()), Err(ParseError::MainStatMismatch { .. })));
+    }
+
+    /// The table must agree with every labeled real panel.
+    #[test]
+    fn main_stat_table_matches_every_labeled_sample() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/samples/labels.jsonl");
+        let labels = std::fs::read_to_string(path).expect("labels.jsonl");
+        let mut checked = 0;
+        for line in labels.lines().filter(|l| !l.trim().is_empty()) {
+            let row: serde_json::Value = serde_json::from_str(line).unwrap();
+            let a = &row["artifact"];
+            let key = a["mainStatKey"].as_str().unwrap();
+            let rarity = a["rarity"].as_u64().unwrap() as u8;
+            let level = a["level"].as_u64().unwrap() as u8;
+            let shown: f64 = normalize_number(row["mainValue"].as_str().unwrap()).trim_end_matches('%').parse().unwrap();
+            if let Some(expected) = expected_main_value(key, rarity, level) {
+                assert!(close(expected, shown, key), "{}: {key} {rarity}★ +{level} shows {shown}, table says {expected:.2}", row["id"]);
+                checked += 1;
+            }
+        }
+        assert!(checked > 150, "only {checked} samples had a table entry");
+    }
+
+    #[test]
+    fn low_confidence_gates_only_rows_the_parser_uses() {
+        let mut text = storm_cage_text();
+        // Bonus-text rows below the set name may be unreadable garbage.
+        text.confidence.rows = vec![0.99, 0.98, 0.97, 0.96, 0.95, 0.1, 0.05];
+        assert!(parse(regions(), &text, &fixture()).is_ok());
+        // A hesitant substat row is a different matter.
+        text.confidence.rows[1] = 0.2;
+        assert!(matches!(
+            parse(regions(), &text, &fixture()),
+            Err(ParseError::LowConfidence { ref region, .. }) if region == "row1"
+        ));
+        text.confidence.rows[1] = 0.9;
+        text.confidence.level = 0.3;
+        assert!(matches!(parse(regions(), &text, &fixture()), Err(ParseError::LowConfidence { ref region, .. }) if region == "level"));
+        // A shaky name never blocks an artifact; a shaky equipped strip does.
+        text.confidence.level = 0.9;
+        text.confidence.name = 0.0;
+        assert!(parse(regions(), &text, &fixture()).is_ok());
+        text.confidence.equipped = 0.1;
+        assert!(matches!(parse(regions(), &text, &fixture()), Err(ParseError::LowConfidence { .. })));
+        text.equipped = String::new();
+        assert!(parse(regions(), &text, &fixture()).is_ok(), "no strip, nothing to be unsure about");
     }
 
     #[test]

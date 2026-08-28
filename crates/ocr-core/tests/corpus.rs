@@ -58,7 +58,7 @@ fn corpus_accuracy() {
 
     let fields = ["set", "slot", "level", "rarity", "main", "location", "lock", "substats", "mainValue"];
     let mut wrong: BTreeMap<&str, u32> = fields.iter().map(|f| (*f, 0)).collect();
-    let (mut total, mut perfect, mut rejected) = (0u32, 0u32, 0u32);
+    let (mut total, mut perfect, mut rejected, mut gated) = (0u32, 0u32, 0u32, 0u32);
     let mut failures: Vec<String> = Vec::new();
 
     for line in labels.lines().filter(|l| !l.trim().is_empty()) {
@@ -84,6 +84,10 @@ fn corpus_accuracy() {
             *wrong.get_mut("mainValue").unwrap() += 1;
         }
         match parse::parse(&GENSHIN.regions, &text, &panel) {
+            Err(e @ ocr_core::profile::ParseError::LowConfidence { .. }) => {
+                gated += 1;
+                failures.push(format!("{id}: gated — {e}"));
+            }
             Err(e) => {
                 rejected += 1;
                 failures.push(format!("{id}: {e}\n      text: {text:?}"));
@@ -117,7 +121,11 @@ fn corpus_accuracy() {
     }
 
     let accuracy = f64::from(perfect) / f64::from(total);
-    println!("\n== corpus accuracy ({engine}, split={split}): {perfect}/{total} perfect = {:.1}%  (rejected {rejected})", accuracy * 100.0);
+    println!(
+        "\n== corpus accuracy ({engine}, split={split}): {perfect}/{total} perfect = {:.1}%  (parse-rejected {rejected}, confidence-gated {gated}, wrong-but-accepted {})",
+        accuracy * 100.0,
+        total - perfect - rejected - gated
+    );
     println!("wrong by field: {wrong:?}");
     println!("failures ({}):", failures.len());
     for f in &failures {

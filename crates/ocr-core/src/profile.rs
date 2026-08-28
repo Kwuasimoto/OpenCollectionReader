@@ -22,6 +22,10 @@ pub enum ParseError {
     ImplausibleValue { key: String, value: f64, rarity: u8 },
     #[error("no set name found in body rows: {0:?}")]
     NoSetName(Vec<String>),
+    #[error("main stat {key} shows {shown} but a {rarity}-star piece at +{level} would show {expected:.1}")]
+    MainStatMismatch { key: String, rarity: u8, level: u8, shown: f64, expected: f64 },
+    #[error("not confident enough in {region} (confidence {confidence:.2})")]
+    LowConfidence { region: String, confidence: f32 },
 }
 
 /// Turns the recognized panel text (plus the pixels, for stars and the
