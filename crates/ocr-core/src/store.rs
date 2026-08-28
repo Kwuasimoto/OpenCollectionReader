@@ -78,6 +78,7 @@ impl Store {
         let write_err = |source| StoreError::Write { path: display.clone(), source };
         let mut file = self.file.clone();
         file.source = GoodFile::SOURCE.into();
+        file.version = file.version.max(GoodFile::VERSION);
         let json = serde_json::to_string_pretty(&file).expect("GoodFile always serializes");
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(write_err)?;
@@ -156,7 +157,7 @@ mod tests {
 
         let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(json["format"], "GOOD");
-        assert_eq!(json["version"], 2);
+        assert_eq!(json["version"], 3);
         assert_eq!(json["source"], "OpenCollectionReader");
 
         let reloaded = Store::load(&path).unwrap();
