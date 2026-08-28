@@ -98,6 +98,33 @@ field GO does not use. Skip until a consumer asks.
   (Enka: showcase only, ≤8 characters; HoYoLAB: everything, needs a login
   cookie). Worth knowing as the ceiling, not a scanner feature.
 
+## Character screens, measured (fixtures/screens/character-*.png, 1080p)
+
+All three tabs share a header `Pyro / Bennett` at (130,28)–(480,80): element
+word and name in one line, split on `/`. The Traveler shows `<element> /
+<player name>` → unknown name + element → `Traveler<Element>`. The active
+tab is the label with a white glow: ≥1000 near-white pixels in its band
+(x 100–480, ±25 px around y = 155 / 224 / 294 / 363 / 433 / 502); inactive
+labels have none. That is the sub-template selector, no OCR needed.
+
+Each character template captures two rects and stacks them into one
+composite "panel" (header 360×60 over the right column (1400,100)–(1920,900),
+520×860 total) so the recorder, Review tab, fixtures and export_lines treat
+it exactly like the Bag panel. Regions below are in screen coordinates.
+
+- **Attributes**: name (1462,128,340,42); `Level 70 / 70` (1462,205,340,40) —
+  the cap is dim (125,97,100) on (89,38,33), min-channel threshold ~90
+  separates it; ascension from the cap. Stars, HP/ATK/DEF rows are
+  available for validation (name must equal the header name).
+- **Constellation**: six nodes at (1520,278) (1572,388) (1610,498)
+  (1608,610) (1573,720) (1500,832). Unlocked nodes have a bright ring:
+  mean brightness of the annulus r=30–40 is 0.72–0.75 vs 0.21–0.30 locked
+  (hue-independent, so every element works). Count = constellation.
+- **Talents**: `Lv. N` at (1600,168,100,28) auto, (1600,259,100,28) skill,
+  (1600,351,100,28) burst; names sit above each (cream, ~y-30). The colour
+  of a constellation-boosted level is still unmeasured — needs a Talents
+  screenshot of a C3+ character.
+
 ## Design direction
 
 Today the profile is one panel + one parse fn. The natural growth is a list
