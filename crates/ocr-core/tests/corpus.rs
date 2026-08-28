@@ -4,10 +4,9 @@
 //!   cargo test -p ocr-core --test corpus -- --nocapture
 //!   OCR_ENGINE=windows cargo test -p ocr-core --test corpus -- --nocapture
 
-use ocr_core::GENSHIN;
-use ocr_core::model::{Artifact, Substat};
-use ocr_core::ocr::{TextRecognizer, read_panel};
-use ocr_core::parse;
+use ocr_core::model::{Artifact, Substat, Weapon};
+use ocr_core::ocr::{TextRecognizer, read_panel, read_weapon_panel};
+use ocr_core::{GENSHIN, parse, weapon};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -63,17 +62,30 @@ fn corpus_accuracy() {
     let mut wrong: BTreeMap<&str, u32> = fields.iter().map(|f| (*f, 0)).collect();
     let (mut total, mut perfect, mut rejected, mut gated) = (0u32, 0u32, 0u32, 0u32);
     let mut failures: Vec<String> = Vec::new();
-    let mut weapons_skipped = 0u32;
+    let (mut weapon_total, mut weapon_perfect) = (0u32, 0u32);
+    let mut weapon_failures: Vec<String> = Vec::new();
 
     for line in labels.lines().filter(|l| !l.trim().is_empty()) {
         let row: Value = serde_json::from_str(line).unwrap();
         let id = row["id"].as_str().unwrap();
-        if row["kind"].as_str() == Some("weapon") {
-            weapons_skipped += 1;
-            continue;
-        }
         let n: u32 = id.parse().unwrap();
         if (split == "even" && n % 2 == 1) || (split == "odd" && n % 2 == 0) {
+            continue;
+        }
+        if row["kind"].as_str() == Some("weapon") {
+            weapon_total += 1;
+            let panel = image::open(format!("{root}/{id}.png")).unwrap().to_rgba8();
+            let expected: Weapon = serde_json::from_value(row["weapon"].clone()).unwrap();
+            match read_weapon_panel(recognizer.as_ref(), &GENSHIN, &panel) {
+                Err(e) => weapon_failures.push(format!("{id}: ocr error {e}")),
+                Ok(text) => match weapon::parse(&GENSHIN.regions, &GENSHIN.weapon_regions, &text, &panel) {
+                    Ok(got) if got == expected => weapon_perfect += 1,
+                    Ok(got) => weapon_failures.push(format!("{id}: got {got:?}
+      expected {expected:?}")),
+                    Err(e) => weapon_failures.push(format!("{id}: {e}
+      text: {text:?}")),
+                },
+            }
             continue;
         }
         total += 1;
@@ -135,8 +147,11 @@ fn corpus_accuracy() {
         total - perfect - rejected - gated
     );
     println!("wrong by field: {wrong:?}");
-    if weapons_skipped > 0 {
-        println!("(weapon labels not scored yet: {weapons_skipped})");
+    if weapon_total > 0 {
+        println!("== weapons: {weapon_perfect}/{weapon_total} perfect");
+        for f in &weapon_failures {
+            println!("  {f}");
+        }
     }
     println!("failures ({}):", failures.len());
     for f in &failures {
