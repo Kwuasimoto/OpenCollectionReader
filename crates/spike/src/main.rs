@@ -11,8 +11,9 @@ fn main() {
     let result = match args.as_slice() {
         [cmd, path] if cmd == "capture" => capture::run(PathBuf::from(path)),
         [cmd, path, ..] if cmd == "ocr" => ocr::run(PathBuf::from(path)),
+        [cmd, n] if cmd == "bench" => bench::run(n.parse().unwrap_or(120)),
         _ => {
-            eprintln!("usage: spike capture <out.png> | spike ocr <in.png>");
+            eprintln!("usage: spike capture <out.png> | spike ocr <in.png> [x y w h] | spike bench <frames>");
             std::process::exit(2);
         }
     };
@@ -96,6 +97,113 @@ mod capture {
         let t = std::time::Instant::now();
         Grab::start(settings).map_err(|e| format!("capture failed: {e:?}"))?;
         println!("done in {:?}", t.elapsed());
+        Ok(())
+    }
+}
+
+mod bench {
+    //! Steady-state per-frame cost: how long does the GPU→CPU copy of the
+    //! panel region take, and how fast do frames arrive?
+    use super::BoxError;
+    use std::time::{Duration, Instant};
+    use windows_capture::{
+        capture::{Context, GraphicsCaptureApiHandler},
+        frame::Frame,
+        graphics_capture_api::InternalCaptureControl,
+        settings::{
+            ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+            MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
+        },
+        window::Window,
+    };
+
+    const PANEL: (u32, u32, u32, u32) = (1308, 118, 503, 849);
+
+    struct Bench {
+        target: u32,
+        started: Instant,
+        first: Option<Instant>,
+        frames: u32,
+        panel_copy: Vec<Duration>,
+        full_copy: Vec<Duration>,
+        scratch: Vec<u8>,
+        checksum: u64,
+    }
+
+    impl GraphicsCaptureApiHandler for Bench {
+        type Flags = u32;
+        type Error = BoxError;
+
+        fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
+            Ok(Self {
+                target: ctx.flags,
+                started: Instant::now(),
+                first: None,
+                frames: 0,
+                panel_copy: Vec::new(),
+                full_copy: Vec::new(),
+                scratch: Vec::new(),
+                checksum: 0,
+            })
+        }
+
+        fn on_frame_arrived(
+            &mut self,
+            frame: &mut Frame<'_>,
+            control: InternalCaptureControl,
+        ) -> Result<(), Self::Error> {
+            let now = Instant::now();
+            self.first.get_or_insert(now);
+            self.frames += 1;
+
+            // What the real app does every sample: copy just the panel, hash it.
+            let t = Instant::now();
+            {
+                let (x, y, w, h) = PANEL;
+                let fb = frame.buffer_crop(x, y, x + w, y + h)?;
+                let bytes = fb.as_nopadding_buffer(&mut self.scratch);
+                self.checksum = bytes.iter().step_by(16).fold(self.checksum, |a, &b| a.wrapping_mul(31).wrapping_add(b as u64));
+            }
+            self.panel_copy.push(t.elapsed());
+
+            // For comparison: full-frame copy, every 10th frame.
+            if self.frames % 10 == 0 {
+                let t = Instant::now();
+                let mut fb = frame.buffer()?;
+                let raw = fb.as_raw_buffer();
+                self.checksum ^= raw[raw.len() / 2] as u64;
+                self.full_copy.push(t.elapsed());
+            }
+
+            if self.frames >= self.target {
+                let first = self.first.unwrap();
+                let span = now.duration_since(first);
+                let avg = |v: &[Duration]| v.iter().sum::<Duration>() / v.len().max(1) as u32;
+                let max = |v: &[Duration]| v.iter().max().copied().unwrap_or_default();
+                println!("time to first frame:      {:?}", first.duration_since(self.started));
+                println!("frames:                   {} in {:?}  → {:.1} fps delivered", self.frames, span, self.frames as f64 / span.as_secs_f64());
+                println!("panel crop copy+hash:     avg {:?}  max {:?}", avg(&self.panel_copy), max(&self.panel_copy));
+                println!("full 1080p frame copy:    avg {:?}  max {:?}  (n={})", avg(&self.full_copy), max(&self.full_copy), self.full_copy.len());
+                println!("(checksum {:x})", self.checksum);
+                control.stop();
+            }
+            Ok(())
+        }
+    }
+
+    pub fn run(frames: u32) -> Result<(), BoxError> {
+        let window = Window::from_contains_name("Genshin Impact")?;
+        let settings = Settings::new(
+            window,
+            CursorCaptureSettings::WithoutCursor,
+            DrawBorderSettings::WithoutBorder,
+            SecondaryWindowSettings::Default,
+            MinimumUpdateIntervalSettings::Default,
+            DirtyRegionSettings::Default,
+            ColorFormat::Rgba8,
+            frames,
+        );
+        Bench::start(settings).map_err(|e| format!("capture failed: {e:?}"))?;
         Ok(())
     }
 }

@@ -192,9 +192,13 @@ tracking, custom OCR model, overlay mode, auto-update.
 
 Both unknowns resolved; see `crates/spike` (to be deleted once `core` lands).
 
-- Capture: `windows-capture` 2.0.1 grabs a 1920×1080 RGBA8 frame of the game
-  window in ~550ms including session setup. `DrawBorderSettings::WithoutBorder`
-  works. No input to the game.
+- Capture: `windows-capture` 2.0.1, release build, game running. Session
+  setup to first frame 108ms (one-time). Frames delivered at 51 fps. GPU→CPU
+  copy + hash of the panel crop: 0.85ms avg, 4.5ms max. Full 1080p frame copy:
+  0.97ms avg. The real app throttles to 10 samples/s via
+  `MinimumUpdateIntervalSettings::Custom(100ms)`, so steady-state cost is
+  ~1% of one core. `DrawBorderSettings::WithoutBorder` works. No input to the
+  game.
 - OCR: `windows` 0.62 + `Windows.Media.Ocr`. Async results are awaited with
   `.join()` (`.get()` no longer exists in `windows-future` 0.3).
 - Whole-panel OCR is unreliable; per-region OCR is reliable. Numbers above.
