@@ -53,8 +53,6 @@ Tests: `model::tests::artifact_serializes_to_good_field_names`, `model::tests::g
 
 Steps (done): write tests → `cargo test -p ocr-core` fails to compile → implement → passes → commit `feat(core): model, layout, vocab`.
 
----
-
 - [x] **Done** — commit `58aebca`. Final code:
 
 `crates/ocr-core/Cargo.toml`:
@@ -626,8 +624,6 @@ Tests: `ocr::tests::binarize_maps_dark_to_black_and_light_to_white`, `ocr::tests
 
 Steps (done): tests → fail → implement → pass → commit `feat(core): per-region Windows OCR`.
 
----
-
 - [x] **Done** — commit `3a48d24`. Final code:
 
 `crates/ocr-core/src/ocr.rs`:
@@ -905,8 +901,6 @@ fn reads_every_region_of_storm_cage_fixture() {
 Tests: `storm_cage_fixture_text_parses`, `normalizes_ocr_digits` (`"Hp+4.l%"` → hp_ 4.1), `three_substats_ok`, `unequipped_is_empty_location`, `unknown_character_is_empty_location`, `implausible_substat_rejected` (critRate_ 6.5 at 5★), `flat_main_stat_has_no_underscore`, `rarity_from_fixture_is_5`, `lock_from_fixture_is_true`.
 
 Steps (done): tests → fail → implement → pass → commit `feat(core): parse panel text into GOOD artifact`.
-
----
 
 - [x] **Done** — commit `99451c8`. Final code:
 
@@ -1304,8 +1298,6 @@ Tests: `insert_then_duplicate`, `same_stats_different_location_are_distinct`, `l
 
 Steps (done): tests → fail → implement → pass → commit `feat(core): GOOD store with exact-match dedup`.
 
----
-
 - [x] **Done** — commit `99451c8`. Final code:
 
 `crates/ocr-core/src/store.rs`:
@@ -1518,8 +1510,6 @@ mod tests {
 Tests: `same_panel_emits_once_after_two_samples`, `changed_panel_emits_again`, `non_artifact_header_never_emits`, `fixture_header_is_artifact`.
 
 Steps (done): tests → fail → implement → pass → commit `feat(core): panel change detection`.
-
----
 
 - [x] **Done** — commit `99451c8`. Final code:
 

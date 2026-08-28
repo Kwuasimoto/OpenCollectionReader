@@ -49,8 +49,6 @@ Tests: `pipeline::tests::start_twice_is_an_error` is not unit-testable without t
 
 Steps (done): add deps + capability → write module → register → `cargo check -p opencollectionreader` → commit `feat(shell): pipeline commands and event bridge`.
 
----
-
 - [x] **Done** — commit `cf8de1c`. Final code:
 
 `src-tauri/src/pipeline.rs`:
@@ -202,8 +200,6 @@ pub fn run() {
 Tests: `npx tsc --noEmit` clean; behaviour verified live in Task 3.
 
 Steps (done): install `@tauri-apps/plugin-dialog` → write files → `npx tsc --noEmit` → commit `feat(ui): start/stop, status, counters, last-artifact card`.
-
----
 
 - [x] **Done** — commit `cf8de1c`. Final code:
 
