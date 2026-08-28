@@ -7,3 +7,4 @@ logs/
 spike-*.png
 src-tauri/gen/schemas/
 *.local
+fixtures/samples/drafts.jsonl
