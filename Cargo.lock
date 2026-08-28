@@ -2454,6 +2454,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocr-core"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "log",
+ "serde",
+ "serde_json",
+ "strsim",
+ "thiserror 2.0.20",
+ "windows 0.62.2",
+ "windows-capture",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

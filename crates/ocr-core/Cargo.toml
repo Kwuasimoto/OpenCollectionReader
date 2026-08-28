@@ -1,0 +1,16 @@
+[package]
+name = "ocr-core"
+version = "0.1.0"
+description = "OpenCollectionReader pipeline: capture, detect, OCR, parse, store"
+edition.workspace = true
+publish = false
+
+[dependencies]
+image.workspace = true
+windows-capture.workspace = true
+windows.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+strsim = "0.11"
+thiserror = "2"
+log = "0.4"
