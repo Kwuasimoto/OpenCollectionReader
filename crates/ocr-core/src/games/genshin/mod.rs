@@ -4,9 +4,22 @@
 
 pub mod parse;
 pub mod vocab;
+pub mod weapon;
 
 use crate::layout::{Font, Ground, Rect, Region};
-use crate::profile::{GameProfile, Regions};
+use crate::profile::{GameProfile, Kind, Regions, WeaponRegions};
+
+/// Artifact slots and weapon types never collide, so the second header
+/// line alone says which parser owns the panel.
+pub fn kind_of(slot_line: &str) -> Option<Kind> {
+    if vocab::snap_slot(slot_line).is_some() {
+        Some(Kind::Artifact)
+    } else if vocab::snap_weapon_type(slot_line).is_some() {
+        Some(Kind::Weapon)
+    } else {
+        None
+    }
+}
 
 const fn region(x: u32, y: u32, w: u32, h: u32, ground: Ground, font: Font) -> Region {
     Region::new(x, y, w, h, ground, font)
@@ -37,8 +50,23 @@ pub static GENSHIN: GameProfile = GameProfile {
         star_x_range: (20, 260),
         lock: Rect::new(370, 305, 45, 42),
     },
+    // Measured on recorded 5★/4★/3★ weapon panels (fixtures/weapon-*.png).
+    weapon_regions: WeaponRegions {
+        name: region(20, 8, 460, 52, Ground::Header, Font::Big),
+        kind: region(20, 68, 300, 36, Ground::Header, Font::Slot),
+        secondary_label: region(20, 98, 300, 30, Ground::Header, Font::MainLabel),
+        secondary_value: region(20, 124, 300, 32, Ground::Header, Font::Mid),
+        base_atk_label: region(20, 158, 300, 30, Ground::Header, Font::MainLabel),
+        base_atk_value: region(20, 186, 250, 46, Ground::Header, Font::Big),
+        level: region(28, 306, 140, 42, Ground::Badge, Font::Level),
+        refinement: region(68, 348, 300, 40, Ground::Body, Font::Body),
+        lock: Rect::new(430, 303, 40, 42),
+        equipped: region(80, 795, 400, 44, Ground::Body, Font::Equipped),
+    },
     // Produced by training/train.py (see training/README.md).
     model: include_bytes!("../../../../../models/genshin.onnx"),
     charset: include_str!("../../../../../models/genshin.charset.txt"),
     parse: parse::parse,
+    parse_weapon: weapon::parse,
+    kind_of,
 };

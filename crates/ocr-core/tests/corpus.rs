@@ -63,10 +63,15 @@ fn corpus_accuracy() {
     let mut wrong: BTreeMap<&str, u32> = fields.iter().map(|f| (*f, 0)).collect();
     let (mut total, mut perfect, mut rejected, mut gated) = (0u32, 0u32, 0u32, 0u32);
     let mut failures: Vec<String> = Vec::new();
+    let mut weapons_skipped = 0u32;
 
     for line in labels.lines().filter(|l| !l.trim().is_empty()) {
         let row: Value = serde_json::from_str(line).unwrap();
         let id = row["id"].as_str().unwrap();
+        if row["kind"].as_str() == Some("weapon") {
+            weapons_skipped += 1;
+            continue;
+        }
         let n: u32 = id.parse().unwrap();
         if (split == "even" && n % 2 == 1) || (split == "odd" && n % 2 == 0) {
             continue;
@@ -130,6 +135,9 @@ fn corpus_accuracy() {
         total - perfect - rejected - gated
     );
     println!("wrong by field: {wrong:?}");
+    if weapons_skipped > 0 {
+        println!("(weapon labels not scored yet: {weapons_skipped})");
+    }
     println!("failures ({}):", failures.len());
     for f in &failures {
         println!("  {f}");

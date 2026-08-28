@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  type Kind,
   type Label,
   type SampleDraft,
   type SampleSummary,
   type Vocab,
+  type Weapon,
   reviewVocab,
   sampleDraft,
   sampleLabelSave,
@@ -14,7 +16,7 @@ import { spaced, statLabel } from "./lib/labels";
 
 type SubRow = { key: string; value: string; unactivated: boolean };
 
-type Form = {
+type ArtifactForm = {
   name: string;
   setKey: string;
   slotKey: string;
@@ -27,10 +29,26 @@ type Form = {
   subs: SubRow[];
 };
 
+type WeaponForm = {
+  name: string;
+  key: string;
+  level: string;
+  ascension: string;
+  refinement: string;
+  location: string;
+  lock: boolean;
+  rarity: string;
+  baseAtk: string;
+  secondaryLabel: string;
+  secondaryValue: string;
+};
+
 const SUBSTAT_KEYS = ["hp", "hp_", "atk", "atk_", "def", "def_", "eleMas", "enerRech_", "critRate_", "critDMG_"];
 const EMPTY_SUB: SubRow = { key: "", value: "", unactivated: false };
+/** Level cap per ascension phase, as the badge shows `Lv. level/cap`. */
+const LEVEL_CAPS = [20, 40, 50, 60, 70, 80, 90];
 
-function emptyForm(): Form {
+function emptyArtifactForm(): ArtifactForm {
   return {
     name: "",
     setKey: "",
@@ -45,7 +63,23 @@ function emptyForm(): Form {
   };
 }
 
-function formFromArtifact(name: string, mainValue: string, a: Artifact): Form {
+function emptyWeaponForm(): WeaponForm {
+  return {
+    name: "",
+    key: "",
+    level: "1",
+    ascension: "0",
+    refinement: "1",
+    location: "",
+    lock: false,
+    rarity: "4",
+    baseAtk: "",
+    secondaryLabel: "",
+    secondaryValue: "",
+  };
+}
+
+function artifactFormFrom(name: string, mainValue: string, a: Artifact): ArtifactForm {
   const subs = a.substats.map((s) => ({ key: s.key, value: String(s.value), unactivated: s.unactivated ?? false }));
   while (subs.length < 4) subs.push(EMPTY_SUB);
   return {
@@ -62,9 +96,39 @@ function formFromArtifact(name: string, mainValue: string, a: Artifact): Form {
   };
 }
 
-/** Best effort from a draft the parser refused: raw text where it exists. */
-function formFromText(draft: SampleDraft): Form {
-  const f = emptyForm();
+function weaponFormFrom(draft: SampleDraft, label: Label | null): WeaponForm {
+  const f = emptyWeaponForm();
+  const t = draft.weaponText;
+  const w: Weapon | null = label?.weapon ?? draft.weapon;
+  f.name = label?.name ?? t?.name ?? "";
+  f.rarity = String(label?.rarity || draft.rarity || 4);
+  f.baseAtk = label?.baseAtk ?? t?.baseAtk ?? "";
+  f.secondaryLabel = label?.secondaryLabel ?? t?.secondaryLabel ?? "";
+  f.secondaryValue = label?.secondaryValue ?? t?.secondaryValue ?? "";
+  if (w) {
+    f.key = w.key;
+    f.level = String(w.level);
+    f.ascension = String(w.ascension);
+    f.refinement = String(w.refinement);
+    f.location = w.location;
+    f.lock = w.lock;
+  } else if (t) {
+    // Parser refused: still salvage the numbers the model read.
+    const m = t.level.match(/(\d+)\s*\/\s*(\d+)/);
+    if (m) {
+      f.level = m[1];
+      const asc = LEVEL_CAPS.indexOf(Number(m[2]));
+      if (asc >= 0) f.ascension = String(asc);
+    }
+    const r = t.refinement.match(/(\d)\s*$/);
+    if (r) f.refinement = r[1];
+  }
+  return f;
+}
+
+/** Best effort from a draft the artifact parser refused: raw text where it exists. */
+function artifactFormFromText(draft: SampleDraft): ArtifactForm {
+  const f = emptyArtifactForm();
   f.name = draft.text.name;
   f.mainValue = draft.text.mainValue;
   const level = draft.text.level.replace(/[^0-9]/g, "");
@@ -72,9 +136,10 @@ function formFromText(draft: SampleDraft): Form {
   return f;
 }
 
-function formToLabel(id: string, f: Form): Label {
+function artifactLabel(id: string, f: ArtifactForm): Label {
   return {
     id,
+    kind: "artifact",
     name: f.name.trim(),
     mainValue: f.mainValue.trim(),
     negative: false,
@@ -93,7 +158,29 @@ function formToLabel(id: string, f: Form): Label {
   };
 }
 
-function validate(f: Form): string | null {
+function weaponLabel(id: string, f: WeaponForm): Label {
+  return {
+    id,
+    kind: "weapon",
+    name: f.name.trim(),
+    negative: false,
+    artifact: null,
+    weapon: {
+      key: f.key,
+      level: Number(f.level),
+      ascension: Number(f.ascension),
+      refinement: Number(f.refinement),
+      location: f.location,
+      lock: f.lock,
+    },
+    rarity: Number(f.rarity),
+    baseAtk: f.baseAtk.trim(),
+    secondaryLabel: f.secondaryLabel.trim(),
+    secondaryValue: f.secondaryValue.trim(),
+  };
+}
+
+function validateArtifact(f: ArtifactForm): string | null {
   if (!f.setKey) return "set is required";
   if (!f.slotKey) return "slot is required";
   if (!f.mainStatKey) return "main stat is required";
@@ -105,15 +192,28 @@ function validate(f: Form): string | null {
   return null;
 }
 
+function validateWeapon(f: WeaponForm): string | null {
+  if (!f.key) return "weapon is required";
+  const level = Number(f.level);
+  const cap = LEVEL_CAPS[Number(f.ascension)];
+  if (!Number.isInteger(level) || level < 1 || level > cap) return `level must be 1–${cap} at ascension ${f.ascension}`;
+  if (!f.baseAtk.trim() || Number.isNaN(Number(f.baseAtk.replace(/,/g, "")))) return "base ATK (as shown) needs a number";
+  if (Number(f.rarity) >= 3 && !(Number(f.refinement) >= 1 && Number(f.refinement) <= 5)) return "refinement must be 1–5";
+  return null;
+}
+
 const field = "rounded border border-neutral-700 bg-black/40 px-2 py-1 text-sm";
 const button = "rounded border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800 disabled:opacity-40";
+const labelCls = "text-xs text-neutral-400";
 
 export function Review() {
   const [vocab, setVocab] = useState<Vocab | null>(null);
   const [list, setList] = useState<SampleSummary[]>([]);
   const [index, setIndex] = useState(0);
   const [draft, setDraft] = useState<SampleDraft | null>(null);
-  const [form, setForm] = useState<Form>(emptyForm());
+  const [kind, setKind] = useState<Kind>("artifact");
+  const [artifactForm, setArtifactForm] = useState<ArtifactForm>(emptyArtifactForm());
+  const [weaponForm, setWeaponForm] = useState<WeaponForm>(emptyWeaponForm());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,11 +240,15 @@ export function Review() {
       setBusy(false);
       if (!r.success) return setError(r.error);
       setError(null);
-      setDraft(r.data);
       const d = r.data;
-      if (d.label?.artifact) setForm(formFromArtifact(d.label.name, d.label.mainValue, d.label.artifact));
-      else if (d.artifact) setForm(formFromArtifact(d.text.name, d.text.mainValue, d.artifact));
-      else setForm(formFromText(d));
+      setDraft(d);
+      const label = d.label && !d.label.negative ? d.label : null;
+      const k: Kind = label?.kind ?? d.kind ?? "artifact";
+      setKind(k);
+      if (label?.artifact) setArtifactForm(artifactFormFrom(label.name, label.mainValue ?? "", label.artifact));
+      else if (d.artifact) setArtifactForm(artifactFormFrom(d.text.name, d.text.mainValue, d.artifact));
+      else setArtifactForm(artifactFormFromText(d));
+      setWeaponForm(weaponFormFrom(d, label));
     });
     return () => {
       cancelled = true;
@@ -164,6 +268,14 @@ export function Review() {
     return out;
   }, [vocab]);
 
+  const weaponsByType = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const [type, key] of vocab?.weapons ?? []) {
+      groups.set(type, [...(groups.get(type) ?? []), key]);
+    }
+    return [...groups.entries()];
+  }, [vocab]);
+
   const markLabeled = (id: string, negative: boolean) =>
     setList((l) => l.map((s) => (s.id === id ? { ...s, labeled: true, negative } : s)));
 
@@ -171,12 +283,17 @@ export function Review() {
 
   const save = async (negative: boolean) => {
     if (!current) return;
-    const label: Label = negative
-      ? { id: current.id, name: "", mainValue: "", negative: true, artifact: null }
-      : formToLabel(current.id, form);
-    if (!negative) {
-      const problem = validate(form);
+    let label: Label;
+    if (negative) {
+      label = { id: current.id, kind: "artifact", name: "", negative: true, artifact: null };
+    } else if (kind === "weapon") {
+      const problem = validateWeapon(weaponForm);
       if (problem) return setError(problem);
+      label = weaponLabel(current.id, weaponForm);
+    } else {
+      const problem = validateArtifact(artifactForm);
+      if (problem) return setError(problem);
+      label = artifactLabel(current.id, artifactForm);
     }
     setBusy(true);
     const r = await sampleLabelSave(label);
@@ -189,16 +306,42 @@ export function Review() {
   };
 
   const setSub = (i: number, patch: Partial<SubRow>) =>
-    setForm((f) => ({ ...f, subs: f.subs.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
+    setArtifactForm((f) => ({ ...f, subs: f.subs.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
 
   if (list.length === 0) {
     return (
       <div className="rounded border border-dashed border-neutral-800 p-4 text-sm text-neutral-500">
         No recorded panels yet. On the Scan tab, tick "Record panels for training", press Start and click through your
-        artifacts.
+        artifacts or weapons.
       </div>
     );
   }
+
+  const modelRead = draft
+    ? kind === "weapon" && draft.weaponText
+      ? [
+          draft.weaponText.name,
+          draft.weaponText.kind,
+          `${draft.weaponText.secondaryLabel} ${draft.weaponText.secondaryValue}`,
+          `Base ATK ${draft.weaponText.baseAtk}`,
+          draft.weaponText.level,
+          draft.weaponText.refinement,
+          draft.weaponText.equipped,
+        ]
+      : [draft.text.name, draft.text.slot, `${draft.text.mainLabel} ${draft.text.mainValue}`, draft.text.level, ...draft.text.rows, draft.text.equipped]
+    : [];
+
+  const characterOptions = (
+    <>
+      <option value="">— (unequipped)</option>
+      <option value="Traveler">Traveler</option>
+      {vocab?.characters.map((k) => (
+        <option key={k} value={k}>
+          {spaced(k)}
+        </option>
+      ))}
+    </>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -214,7 +357,7 @@ export function Review() {
           Next ▶
         </button>
         <span className="ml-auto text-xs text-neutral-500">
-          {current?.labeled ? (current.negative ? "labeled: not an artifact" : "labeled") : "unlabeled"}
+          {current?.labeled ? (current.negative ? "labeled: not an item" : "labeled") : "unlabeled"}
         </span>
       </div>
 
@@ -228,6 +371,19 @@ export function Review() {
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-auto pr-1">
+          <div className="flex items-center gap-3">
+            <span className={labelCls}>Kind</span>
+            {(["artifact", "weapon"] as Kind[]).map((k) => (
+              <label key={k} className="flex items-center gap-1 text-sm text-neutral-300">
+                <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
+                {k}
+              </label>
+            ))}
+            <span className="text-xs text-neutral-500">
+              {draft ? (draft.kind ? `detected: ${draft.kind}` : "detected: unknown") : ""}
+            </span>
+          </div>
+
           {draft?.error && (
             <div className="rounded border border-amber-900 bg-amber-950/30 px-2 py-1 text-xs text-amber-300">
               Model draft could not be parsed: {draft.error}
@@ -235,112 +391,184 @@ export function Review() {
           )}
           {error && <div className="text-xs text-red-400">{error}</div>}
 
-          <label className="text-xs text-neutral-400">
-            Name
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={`${field} mt-1 w-full`} />
-          </label>
-
-          <div className="grid grid-cols-2 gap-2">
-            <label className="text-xs text-neutral-400">
-              Set
-              <select value={form.setKey} onChange={(e) => setForm({ ...form, setKey: e.target.value })} className={`${field} mt-1 w-full`}>
-                <option value="">—</option>
-                {vocab?.sets.map((k) => (
-                  <option key={k} value={k}>
-                    {spaced(k)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs text-neutral-400">
-              Slot
-              <select value={form.slotKey} onChange={(e) => setForm({ ...form, slotKey: e.target.value })} className={`${field} mt-1 w-full`}>
-                <option value="">—</option>
-                {vocab?.slots.map(([display, key]) => (
-                  <option key={key} value={key}>
-                    {display}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs text-neutral-400">
-              Main stat
-              <select value={form.mainStatKey} onChange={(e) => setForm({ ...form, mainStatKey: e.target.value })} className={`${field} mt-1 w-full`}>
-                <option value="">—</option>
-                {mainStatOptions.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs text-neutral-400">
-              Main value (as shown)
-              <input value={form.mainValue} onChange={(e) => setForm({ ...form, mainValue: e.target.value })} className={`${field} mt-1 w-full font-mono`} />
-            </label>
-            <label className="text-xs text-neutral-400">
-              Level
-              <input type="number" min={0} max={20} value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })} className={`${field} mt-1 w-full`} />
-            </label>
-            <label className="text-xs text-neutral-400">
-              Rarity
-              <select value={form.rarity} onChange={(e) => setForm({ ...form, rarity: e.target.value })} className={`${field} mt-1 w-full`}>
-                {[5, 4, 3, 2, 1].map((r) => (
-                  <option key={r} value={r}>
-                    {"★".repeat(r)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs text-neutral-400">
-              Equipped on
-              <select value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className={`${field} mt-1 w-full`}>
-                <option value="">— (unequipped)</option>
-                <option value="Traveler">Traveler</option>
-                {vocab?.characters.map((k) => (
-                  <option key={k} value={k}>
-                    {spaced(k)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-end gap-2 pb-1 text-sm text-neutral-300">
-              <input type="checkbox" checked={form.lock} onChange={(e) => setForm({ ...form, lock: e.target.checked })} />
-              Locked
-            </label>
-          </div>
-
-          <div className="text-xs text-neutral-400">Substats</div>
-          {form.subs.map((s, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <select value={s.key} onChange={(e) => setSub(i, { key: e.target.value })} className={`${field} w-44`}>
-                <option value="">—</option>
-                {SUBSTAT_KEYS.map((k) => (
-                  <option key={k} value={k}>
-                    {statLabel(k)}
-                    {k.endsWith("_") && (k.startsWith("hp") || k.startsWith("atk") || k.startsWith("def")) ? "%" : ""}
-                  </option>
-                ))}
-              </select>
-              <input value={s.value} onChange={(e) => setSub(i, { value: e.target.value })} className={`${field} w-24 font-mono`} placeholder="value" />
-              <label className="flex items-center gap-1 text-xs text-neutral-400">
-                <input type="checkbox" checked={s.unactivated} onChange={(e) => setSub(i, { unactivated: e.target.checked })} />
-                unactivated
+          {kind === "artifact" ? (
+            <>
+              <label className={labelCls}>
+                Name
+                <input value={artifactForm.name} onChange={(e) => setArtifactForm({ ...artifactForm, name: e.target.value })} className={`${field} mt-1 w-full`} />
               </label>
-            </div>
-          ))}
+              <div className="grid grid-cols-2 gap-2">
+                <label className={labelCls}>
+                  Set
+                  <select value={artifactForm.setKey} onChange={(e) => setArtifactForm({ ...artifactForm, setKey: e.target.value })} className={`${field} mt-1 w-full`}>
+                    <option value="">—</option>
+                    {vocab?.sets.map((k) => (
+                      <option key={k} value={k}>
+                        {spaced(k)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Slot
+                  <select value={artifactForm.slotKey} onChange={(e) => setArtifactForm({ ...artifactForm, slotKey: e.target.value })} className={`${field} mt-1 w-full`}>
+                    <option value="">—</option>
+                    {vocab?.slots.map(([display, key]) => (
+                      <option key={key} value={key}>
+                        {display}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Main stat
+                  <select value={artifactForm.mainStatKey} onChange={(e) => setArtifactForm({ ...artifactForm, mainStatKey: e.target.value })} className={`${field} mt-1 w-full`}>
+                    <option value="">—</option>
+                    {mainStatOptions.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Main value (as shown)
+                  <input value={artifactForm.mainValue} onChange={(e) => setArtifactForm({ ...artifactForm, mainValue: e.target.value })} className={`${field} mt-1 w-full font-mono`} />
+                </label>
+                <label className={labelCls}>
+                  Level
+                  <input type="number" min={0} max={20} value={artifactForm.level} onChange={(e) => setArtifactForm({ ...artifactForm, level: e.target.value })} className={`${field} mt-1 w-full`} />
+                </label>
+                <label className={labelCls}>
+                  Rarity
+                  <select value={artifactForm.rarity} onChange={(e) => setArtifactForm({ ...artifactForm, rarity: e.target.value })} className={`${field} mt-1 w-full`}>
+                    {[5, 4, 3, 2, 1].map((r) => (
+                      <option key={r} value={r}>
+                        {"★".repeat(r)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Equipped on
+                  <select value={artifactForm.location} onChange={(e) => setArtifactForm({ ...artifactForm, location: e.target.value })} className={`${field} mt-1 w-full`}>
+                    {characterOptions}
+                  </select>
+                </label>
+                <label className="flex items-end gap-2 pb-1 text-sm text-neutral-300">
+                  <input type="checkbox" checked={artifactForm.lock} onChange={(e) => setArtifactForm({ ...artifactForm, lock: e.target.checked })} />
+                  Locked
+                </label>
+              </div>
+
+              <div className={labelCls}>Substats</div>
+              {artifactForm.subs.map((s, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <select value={s.key} onChange={(e) => setSub(i, { key: e.target.value })} className={`${field} w-44`}>
+                    <option value="">—</option>
+                    {SUBSTAT_KEYS.map((k) => (
+                      <option key={k} value={k}>
+                        {statLabel(k)}
+                        {k.endsWith("_") && (k.startsWith("hp") || k.startsWith("atk") || k.startsWith("def")) ? "%" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <input value={s.value} onChange={(e) => setSub(i, { value: e.target.value })} className={`${field} w-24 font-mono`} placeholder="value" />
+                  <label className="flex items-center gap-1 text-xs text-neutral-400">
+                    <input type="checkbox" checked={s.unactivated} onChange={(e) => setSub(i, { unactivated: e.target.checked })} />
+                    unactivated
+                  </label>
+                </div>
+              ))}
+            </>
+          ) : (
+            <>
+              <label className={labelCls}>
+                Name (as shown)
+                <input value={weaponForm.name} onChange={(e) => setWeaponForm({ ...weaponForm, name: e.target.value })} className={`${field} mt-1 w-full`} />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className={`${labelCls} col-span-2`}>
+                  Weapon
+                  <select value={weaponForm.key} onChange={(e) => setWeaponForm({ ...weaponForm, key: e.target.value })} className={`${field} mt-1 w-full`}>
+                    <option value="">—</option>
+                    {weaponsByType.map(([type, keys]) => (
+                      <optgroup key={type} label={type}>
+                        {keys.map((k) => (
+                          <option key={k} value={k}>
+                            {spaced(k)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Level
+                  <input type="number" min={1} max={90} value={weaponForm.level} onChange={(e) => setWeaponForm({ ...weaponForm, level: e.target.value })} className={`${field} mt-1 w-full`} />
+                </label>
+                <label className={labelCls}>
+                  Ascension (level cap)
+                  <select value={weaponForm.ascension} onChange={(e) => setWeaponForm({ ...weaponForm, ascension: e.target.value })} className={`${field} mt-1 w-full`}>
+                    {LEVEL_CAPS.map((cap, a) => (
+                      <option key={a} value={a}>
+                        {a} — cap {cap}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Refinement
+                  <select value={weaponForm.refinement} onChange={(e) => setWeaponForm({ ...weaponForm, refinement: e.target.value })} className={`${field} mt-1 w-full`}>
+                    {[1, 2, 3, 4, 5].map((r) => (
+                      <option key={r} value={r}>
+                        R{r}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Rarity
+                  <select value={weaponForm.rarity} onChange={(e) => setWeaponForm({ ...weaponForm, rarity: e.target.value })} className={`${field} mt-1 w-full`}>
+                    {[5, 4, 3, 2, 1].map((r) => (
+                      <option key={r} value={r}>
+                        {"★".repeat(r)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Base ATK (as shown)
+                  <input value={weaponForm.baseAtk} onChange={(e) => setWeaponForm({ ...weaponForm, baseAtk: e.target.value })} className={`${field} mt-1 w-full font-mono`} />
+                </label>
+                <label className={labelCls}>
+                  Equipped on
+                  <select value={weaponForm.location} onChange={(e) => setWeaponForm({ ...weaponForm, location: e.target.value })} className={`${field} mt-1 w-full`}>
+                    {characterOptions}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Secondary stat label (as shown)
+                  <input value={weaponForm.secondaryLabel} onChange={(e) => setWeaponForm({ ...weaponForm, secondaryLabel: e.target.value })} className={`${field} mt-1 w-full`} placeholder="empty on 1★/2★" />
+                </label>
+                <label className={labelCls}>
+                  Secondary stat value (as shown)
+                  <input value={weaponForm.secondaryValue} onChange={(e) => setWeaponForm({ ...weaponForm, secondaryValue: e.target.value })} className={`${field} mt-1 w-full font-mono`} />
+                </label>
+                <label className="flex items-end gap-2 pb-1 text-sm text-neutral-300">
+                  <input type="checkbox" checked={weaponForm.lock} onChange={(e) => setWeaponForm({ ...weaponForm, lock: e.target.checked })} />
+                  Locked
+                </label>
+              </div>
+            </>
+          )}
 
           {draft && (
             <details className="text-xs text-neutral-500">
               <summary className="cursor-pointer">What the model read</summary>
-              <pre className="mt-1 whitespace-pre-wrap font-mono">
-                {[draft.text.name, draft.text.slot, `${draft.text.mainLabel} ${draft.text.mainValue}`, draft.text.level, ...draft.text.rows, draft.text.equipped]
-                  .filter((l) => l)
-                  .join("\n")}
-              </pre>
+              <pre className="mt-1 whitespace-pre-wrap font-mono">{modelRead.filter((l) => l && l.trim()).join("\n")}</pre>
             </details>
           )}
-
         </div>
       </div>
 
@@ -349,7 +577,7 @@ export function Review() {
           Save & next
         </button>
         <button onClick={() => void save(true)} disabled={busy || !draft} className={`${button} border-amber-900 text-amber-300`}>
-          Not an artifact
+          Not an item
         </button>
       </div>
     </div>

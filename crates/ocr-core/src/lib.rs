@@ -17,6 +17,6 @@ pub mod profile;
 pub mod store;
 
 pub use games::GENSHIN;
-pub use games::genshin::{parse, vocab};
-pub use model::{Artifact, GoodFile, Substat};
-pub use profile::GameProfile;
+pub use games::genshin::{parse, vocab, weapon};
+pub use model::{Artifact, GoodFile, Substat, Weapon};
+pub use profile::{GameProfile, Kind};

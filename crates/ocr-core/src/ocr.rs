@@ -113,6 +113,83 @@ impl Default for PanelText {
     }
 }
 
+/// Per-region confidence for a weapon panel, parallel to [`WeaponText`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeaponConfidence {
+    pub name: f32,
+    pub kind: f32,
+    pub secondary_label: f32,
+    pub secondary_value: f32,
+    pub base_atk: f32,
+    pub level: f32,
+    pub refinement: f32,
+    pub equipped: f32,
+}
+
+impl WeaponConfidence {
+    pub fn uniform(c: f32) -> Self {
+        Self { name: c, kind: c, secondary_label: c, secondary_value: c, base_atk: c, level: c, refinement: c, equipped: c }
+    }
+}
+
+/// Raw strings from each weapon panel region, trimmed, before any parsing.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeaponText {
+    pub name: String,
+    pub kind: String,
+    pub secondary_label: String,
+    pub secondary_value: String,
+    pub base_atk: String,
+    pub level: String,
+    pub refinement: String,
+    pub equipped: String,
+    pub confidence: WeaponConfidence,
+}
+
+pub fn read_weapon_panel(ocr: &dyn TextRecognizer, profile: &GameProfile, panel: &RgbaImage) -> Result<WeaponText, OcrError> {
+    let (got_w, got_h) = (panel.width(), panel.height());
+    let (want_w, want_h) = (profile.panel.w, profile.panel.h);
+    if (got_w, got_h) != (want_w, want_h) {
+        return Err(OcrError::WrongPanelSize { got_w, got_h, want_w, want_h });
+    }
+    let w = &profile.weapon_regions;
+    let read = |region: Region| -> Result<(String, f32), OcrError> {
+        let r = ocr.recognize_with_confidence(region, &crop(panel, region))?;
+        Ok((r.text.trim().to_string(), r.confidence))
+    };
+    let (equipped, equipped_c) =
+        if has_equipped_strip(&profile.regions, panel) { read(w.equipped)? } else { (String::new(), 1.0) };
+    let (name, name_c) = read(w.name)?;
+    let (kind, kind_c) = read(w.kind)?;
+    let (secondary_label, secondary_label_c) = read(w.secondary_label)?;
+    let (secondary_value, secondary_value_c) = read(w.secondary_value)?;
+    let (base_atk, base_atk_c) = read(w.base_atk_value)?;
+    let (level, level_c) = read(w.level)?;
+    let (refinement, refinement_c) = read(w.refinement)?;
+    Ok(WeaponText {
+        name,
+        kind,
+        secondary_label,
+        secondary_value,
+        base_atk,
+        level,
+        refinement,
+        equipped,
+        confidence: WeaponConfidence {
+            name: name_c,
+            kind: kind_c,
+            secondary_label: secondary_label_c,
+            secondary_value: secondary_value_c,
+            base_atk: base_atk_c,
+            level: level_c,
+            refinement: refinement_c,
+            equipped: equipped_c,
+        },
+    })
+}
+
 pub fn crop(panel: &RgbaImage, region: Region) -> RgbaImage {
     let r = region.rect;
     imageops::crop_imm(panel, r.x, r.y, r.w, r.h).to_image()

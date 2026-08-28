@@ -164,7 +164,7 @@ fn parse_substat(line: &str, rarity: u8) -> Result<Substat, ParseError> {
 /// `"Equipped: Xiangling"` → `"Xiangling"`. Unknown names (the Traveler's
 /// player-chosen name, or a misread) become `""` with a warning rather than
 /// blocking the artifact.
-fn parse_equipped(s: &str) -> String {
+pub(crate) fn parse_equipped(s: &str) -> String {
     let s = s.trim();
     let rest = match s.to_ascii_lowercase().find("equipped") {
         Some(i) => &s[i + "equipped".len()..],
@@ -194,7 +194,12 @@ pub fn rarity_from_stars(regions: &Regions, panel: &RgbaImage) -> u8 {
 /// The padlock glyph is coral (`~(254,138,117)`) when locked and grey when
 /// not. On the fixture the glyph covers ~23% of the box; grey scores 0.
 pub fn is_locked(regions: &Regions, panel: &RgbaImage) -> bool {
-    let r = regions.lock;
+    lock_is_coral(regions.lock, panel)
+}
+
+/// Share of coral pixels inside `r` at or above 8%: the padlock is drawn
+/// coral when locked, grey when not.
+pub fn lock_is_coral(r: crate::layout::Rect, panel: &RgbaImage) -> bool {
     let (mut coral, mut total) = (0u32, 0u32);
     for y in r.y..(r.y + r.h).min(panel.height()) {
         for x in r.x..(r.x + r.w).min(panel.width()) {

@@ -39,14 +39,14 @@ def main() -> None:
             if not png.exists():
                 missing += 1
                 continue
-            if label.get("negative"):
+            if label.get("negative") or not (label.get("artifact") or label.get("weapon")):
                 NEGATIVES.mkdir(exist_ok=True)
                 shutil.move(str(png), NEGATIVES / f"app-{label['id']}.png")
                 negatives += 1
                 continue
             new_id = f"{next_id:03}"
             shutil.move(str(png), SAMPLES / f"{new_id}.png")
-            row = {"id": new_id, "name": label.get("name", ""), "mainValue": label.get("mainValue", ""), "artifact": label["artifact"]}
+            row = {**label, "id": new_id}
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
             next_id += 1
             adopted += 1

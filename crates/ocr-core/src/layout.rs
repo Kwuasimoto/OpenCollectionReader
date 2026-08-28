@@ -31,6 +31,8 @@ pub enum Ground {
 pub enum Font {
     /// Bold ~36px: the piece name and the main stat value.
     Big,
+    /// ~18px white: a weapon's secondary stat value.
+    Mid,
     /// ~18px: the slot line.
     Slot,
     /// ~22px: the main stat label.

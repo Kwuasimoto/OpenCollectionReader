@@ -2,11 +2,12 @@
 //! with the current model, save corrections. Labels go to `labels.jsonl`
 //! next to the samples, in the same shape as `fixtures/samples/labels.jsonl`
 //! so `scripts/adopt-samples.py` can move them into the training corpus.
+//! One flat folder holds every kind of panel; each label says which.
 
 use base64::Engine;
-use ocr_core::model::Artifact;
-use ocr_core::ocr::{PanelText, TextRecognizer, build_recognizer, read_panel};
-use ocr_core::{GENSHIN, parse, vocab};
+use ocr_core::model::{Artifact, Weapon};
+use ocr_core::ocr::{PanelText, TextRecognizer, WeaponText, build_recognizer, read_panel, read_weapon_panel};
+use ocr_core::{GENSHIN, Kind, parse, vocab};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -29,20 +30,40 @@ fn samples_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// One line of `labels.jsonl`. `negative` marks a panel that is not an
-/// artifact (weapon, gadget, map card); those carry no artifact.
+/// One line of `labels.jsonl`. `negative` marks a panel that is neither an
+/// artifact nor a weapon (gadget, map card); those carry no item.
+/// The shown-text fields (`main_value`, `base_atk`, …) are what the panel
+/// displays, kept so training lines can be cut without re-reading.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Label {
     pub id: String,
     #[serde(default)]
+    pub kind: Kind,
+    #[serde(default)]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub main_value: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<Artifact>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon: Option<Weapon>,
+    /// Stars on the panel; weapons need it to know whether a refinement
+    /// line exists (3★ and up).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rarity: u8,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub base_atk: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub secondary_label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub secondary_value: String,
     #[serde(default)]
     pub negative: bool,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 fn read_labels(dir: &Path) -> Vec<Label> {
@@ -95,10 +116,17 @@ pub struct SampleDraft {
     pub id: String,
     /// `data:image/png;base64,...` so the webview needs no file access.
     pub image: String,
-    /// What the model read, region by region.
+    /// What the second header line says the panel is; `None` = unknown.
+    pub kind: Option<Kind>,
+    pub rarity: u8,
+    /// What the model read with the artifact regions (always available;
+    /// its `slot` decides the kind).
     pub text: PanelText,
-    /// The parser's result on that text, or why it refused.
     pub artifact: Option<Artifact>,
+    /// Weapon-region reading and parse, when the panel is a weapon.
+    pub weapon_text: Option<WeaponText>,
+    pub weapon: Option<Weapon>,
+    /// Why the parser refused, if it did.
     pub error: Option<String>,
     /// An existing label, if this panel was reviewed before.
     pub label: Option<Label>,
@@ -113,16 +141,31 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
     let guard = recognizer(&state)?;
     let rec = guard.as_ref().expect("recognizer built above");
     let text = read_panel(rec.as_ref(), &GENSHIN, &panel).map_err(|e| e.to_string())?;
-    let (artifact, error) = match parse::parse(&GENSHIN.regions, &text, &panel) {
-        Ok(a) => (Some(a), None),
-        Err(e) => (None, Some(e.to_string())),
+    let kind = (GENSHIN.kind_of)(&text.slot);
+    let rarity = parse::rarity_from_stars(&GENSHIN.regions, &panel);
+    let (artifact, weapon_text, weapon, error) = match kind {
+        Some(Kind::Weapon) => {
+            let wt = read_weapon_panel(rec.as_ref(), &GENSHIN, &panel).map_err(|e| e.to_string())?;
+            match (GENSHIN.parse_weapon)(&GENSHIN.regions, &GENSHIN.weapon_regions, &wt, &panel) {
+                Ok(w) => (None, Some(wt), Some(w), None),
+                Err(e) => (None, Some(wt), None, Some(e.to_string())),
+            }
+        }
+        _ => match (GENSHIN.parse)(&GENSHIN.regions, &text, &panel) {
+            Ok(a) => (Some(a), None, None, None),
+            Err(e) => (None, None, None, Some(e.to_string())),
+        },
     };
     let label = read_labels(&dir).into_iter().find(|l| l.id == id);
     Ok(SampleDraft {
         id,
         image: format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)),
+        kind,
+        rarity,
         text,
         artifact,
+        weapon_text,
+        weapon,
         error,
         label,
     })
@@ -142,14 +185,19 @@ pub fn sample_label_save(app: AppHandle, label: Label) -> Result<usize, String> 
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Vocab {
     pub sets: Vec<&'static str>,
     pub characters: Vec<&'static str>,
     pub slots: Vec<(&'static str, &'static str)>,
     pub stats: Vec<(&'static str, &'static str)>,
+    /// (type key, weapon key).
+    pub weapons: Vec<(&'static str, &'static str)>,
+    /// (display, type key).
+    pub weapon_types: Vec<(&'static str, &'static str)>,
 }
 
-/// The closed vocabulary the parser snaps to, so the review form can only
+/// The closed vocabulary the parsers snap to, so the review form can only
 /// produce keys the training pipeline accepts.
 #[tauri::command]
 pub fn review_vocab() -> Vocab {
@@ -158,5 +206,7 @@ pub fn review_vocab() -> Vocab {
         characters: vocab::CHARACTER_KEYS.to_vec(),
         slots: vocab::SLOTS.to_vec(),
         stats: vocab::STATS.to_vec(),
+        weapons: vocab::WEAPON_KEYS.to_vec(),
+        weapon_types: vocab::WEAPON_TYPES.to_vec(),
     }
 }

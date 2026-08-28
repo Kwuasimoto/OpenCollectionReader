@@ -99,12 +99,21 @@ fn main() {
     let mut skipped: Vec<String> = Vec::new();
     for raw in labels.lines().filter(|l| !l.trim().is_empty()) {
         let row: Value = serde_json::from_str(raw).unwrap();
-        if row["negative"].as_bool().unwrap_or(false) || row["artifact"].is_null() {
+        if row["negative"].as_bool().unwrap_or(false) {
+            continue;
+        }
+        let is_weapon = row["kind"].as_str() == Some("weapon");
+        if row["artifact"].is_null() && !is_weapon {
             continue;
         }
         let id = row["id"].as_str().unwrap().to_string();
         let panel = image::open(format!("fixtures/samples/{id}.png")).unwrap().to_rgba8();
-        match export_sample(&id, &row, &panel, &mut lines) {
+        let exported = if is_weapon {
+            export_weapon_sample(&id, &row, &panel, &mut lines)
+        } else {
+            export_sample(&id, &row, &panel, &mut lines)
+        };
+        match exported {
             Ok(()) => {}
             Err(e) => skipped.push(format!("{id}: {e}")),
         }
@@ -125,6 +134,47 @@ fn main() {
         }
     }
     coverage(&lines);
+}
+
+/// Weapon labels carry the shown strings (`name`, `baseAtk`, secondary
+/// stat) plus the GOOD weapon; the badge and refinement lines are rebuilt
+/// from level/ascension/refinement exactly as the game prints them.
+fn export_weapon_sample(id: &str, row: &Value, panel: &RgbaImage, out: &mut Vec<Line>) -> Result<(), String> {
+    let w = &GENSHIN.weapon_regions;
+    let wp = &row["weapon"];
+    let mut push = |region: &'static str, r: Region, text: String| {
+        let (img, _) = prepare(r, &crop(panel, r));
+        out.push(Line { id: id.to_string(), region, font: r.font, text, img });
+    };
+    let shown = |k: &str| row[k].as_str().unwrap_or("").trim().to_string();
+    let key = wp["key"].as_str().ok_or("weapon.key missing")?;
+    let kind = vocab::WEAPON_KEYS
+        .iter()
+        .find(|(_, k)| *k == key)
+        .map(|(t, _)| *t)
+        .ok_or_else(|| format!("unknown weapon key {key}"))?;
+    let kind_display = vocab::WEAPON_TYPES.iter().find(|(_, k)| *k == kind).map(|(d, _)| *d).unwrap();
+    push("name", w.name, shown("name"));
+    push("kind", w.kind, kind_display.to_string());
+    if !shown("secondaryLabel").is_empty() {
+        push("secondary_label", w.secondary_label, shown("secondaryLabel"));
+        push("secondary_value", w.secondary_value, shown("secondaryValue"));
+    }
+    push("base_atk_label", w.base_atk_label, "Base ATK".to_string());
+    push("base_atk_value", w.base_atk_value, shown("baseAtk"));
+    let level = wp["level"].as_u64().ok_or("weapon.level missing")?;
+    let ascension = wp["ascension"].as_u64().ok_or("weapon.ascension missing")? as usize;
+    let cap = ocr_core::weapon::LEVEL_CAPS.get(ascension).ok_or("bad ascension")?;
+    push("level", w.level, format!("Lv. {level}/{cap}"));
+    if row["rarity"].as_u64().unwrap_or(0) >= 3 {
+        push("refinement", w.refinement, format!("Refinement Rank {}", wp["refinement"]));
+    }
+    let location = wp["location"].as_str().unwrap_or("");
+    // The Traveler's strip shows the player's own name, which we don't know.
+    if !location.is_empty() && location != "Traveler" && ocr_core::ocr::has_equipped_strip(&GENSHIN.regions, panel) {
+        push("equipped", w.equipped, format!("Equipped: {}", spaced(location)));
+    }
+    Ok(())
 }
 
 fn export_sample(id: &str, row: &Value, panel: &RgbaImage, out: &mut Vec<Line>) -> Result<(), String> {

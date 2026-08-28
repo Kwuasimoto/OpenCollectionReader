@@ -24,12 +24,31 @@ export const samplesDir = () => call<string>("samples_dir");
 
 // Review tab
 export type SampleSummary = { id: string; labeled: boolean; negative: boolean };
+export type Kind = "artifact" | "weapon";
+/** GOOD weapon entry, as `ocr_core::model::Weapon` serializes. */
+export type Weapon = { key: string; level: number; ascension: number; refinement: number; location: string; lock: boolean };
 export type Label = {
   id: string;
+  kind: Kind;
   name: string;
-  mainValue: string;
+  mainValue?: string;
   artifact: import("./events").Artifact | null;
+  weapon?: Weapon | null;
+  rarity?: number;
+  baseAtk?: string;
+  secondaryLabel?: string;
+  secondaryValue?: string;
   negative: boolean;
+};
+export type WeaponText = {
+  name: string;
+  kind: string;
+  secondaryLabel: string;
+  secondaryValue: string;
+  baseAtk: string;
+  level: string;
+  refinement: string;
+  equipped: string;
 };
 export type PanelText = {
   name: string;
@@ -44,12 +63,24 @@ export type PanelText = {
 export type SampleDraft = {
   id: string;
   image: string;
+  kind: Kind | null;
+  rarity: number;
   text: PanelText;
   artifact: import("./events").Artifact | null;
+  weaponText: WeaponText | null;
+  weapon: Weapon | null;
   error: string | null;
   label: Label | null;
 };
-export type Vocab = { sets: string[]; characters: string[]; slots: [string, string][]; stats: [string, string][] };
+export type Vocab = {
+  sets: string[];
+  characters: string[];
+  slots: [string, string][];
+  stats: [string, string][];
+  /** [type key, weapon key] */
+  weapons: [string, string][];
+  weaponTypes: [string, string][];
+};
 export const samplesList = () => call<SampleSummary[]>("samples_list");
 export const sampleDraft = (id: string) => call<SampleDraft>("sample_draft", { id });
 export const sampleLabelSave = (label: Label) => call<number>("sample_label_save", { label });

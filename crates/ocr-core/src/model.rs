@@ -28,6 +28,21 @@ pub struct Artifact {
     pub substats: Vec<Substat>,
 }
 
+/// GOOD weapon entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Weapon {
+    pub key: String,
+    /// 1–90.
+    pub level: u8,
+    /// 0–6, from the level cap on the badge.
+    pub ascension: u8,
+    /// 1–5.
+    pub refinement: u8,
+    /// Character key, or `""` when unequipped.
+    pub location: String,
+    pub lock: bool,
+}
+
 /// A GOOD file. Unknown top-level fields (`characters`, `weapons`, …) are kept
 /// in `extra` so an export from Genshin Optimizer survives a load/save cycle.
 /// Artifacts cross the file boundary in GOOD v3 shape (see [`wire`]).
