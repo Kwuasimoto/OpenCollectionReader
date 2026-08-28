@@ -36,17 +36,22 @@ def read_manifest(data_dir: Path) -> list[Sample]:
         if not line.strip():
             continue
         rel, font, text = line.split("\t", 2)
-        sample_id = int(Path(rel).name.split("-")[0])
+        stem = Path(rel).name.split("-")[0]
+        # Synthetic lines have no sample id; they train but never validate.
+        sample_id = int(stem) if stem.isdigit() else -1
         samples.append(Sample(data_dir / rel, font, text, sample_id))
     return samples
 
 
-def split(samples: list[Sample], which: str) -> list[Sample]:
+def split(samples: list[Sample], which: str, *, validation: bool = False) -> list[Sample]:
+    """Real samples by id parity; synthetic ones join every training split."""
+    real = [s for s in samples if s.sample_id >= 0]
+    synth = [] if validation else [s for s in samples if s.sample_id < 0]
     if which == "even":
-        return [s for s in samples if s.sample_id % 2 == 0]
+        return [s for s in real if s.sample_id % 2 == 0] + synth
     if which == "odd":
-        return [s for s in samples if s.sample_id % 2 == 1]
-    return list(samples)
+        return [s for s in real if s.sample_id % 2 == 1] + synth
+    return real + synth
 
 
 def build_charset(samples: list[Sample]) -> list[str]:

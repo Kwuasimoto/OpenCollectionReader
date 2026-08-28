@@ -103,7 +103,7 @@ def main() -> None:
     charset = build_charset(samples)  # the full vocabulary, whatever the split
     index = {c: i + 1 for i, c in enumerate(charset)}
     train_samples = split(samples, args.split)
-    val_samples = split(samples, {"even": "odd", "odd": "even", "all": "all"}[args.split])
+    val_samples = split(samples, {"even": "odd", "odd": "even", "all": "all"}[args.split], validation=True)
     print(f"{len(samples)} lines, charset {len(charset)}, train {len(train_samples)}, val {len(val_samples)}, device {device}")
 
     train_loader = DataLoader(LineDataset(train_samples, index, train=True), batch_size=args.batch, shuffle=True, collate_fn=collate)

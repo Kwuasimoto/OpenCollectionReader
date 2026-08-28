@@ -38,8 +38,8 @@ pub static GENSHIN: GameProfile = GameProfile {
         star_x_range: (20, 260),
         lock: Rect::new(370, 305, 45, 42),
     },
-    // Produced by training/train.py; swap for include_bytes!("../../../models/genshin.onnx").
-    model: &[],
-    charset: "",
+    // Produced by training/train.py (see training/README.md).
+    model: include_bytes!("../../../../../models/genshin.onnx"),
+    charset: include_str!("../../../../../models/genshin.charset.txt"),
     parse: parse::parse,
 };
