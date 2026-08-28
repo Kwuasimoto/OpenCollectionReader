@@ -30,7 +30,6 @@ pub static GENSHIN: GameProfile = GameProfile {
         body_row_pitch: 38.7,
         body_rows: 7,
         // Warm orange-brown for 5★, purple for 4★; the body is cream.
-        header_anchors: [(250, 20), (250, 240)],
         body_anchor: (250, 300),
         // Warm yellow when the "Equipped:" strip exists, cream or grey otherwise.
         equipped_anchor: (480, 812),

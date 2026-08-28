@@ -26,7 +26,7 @@ impl Detector {
     /// looks like an item, it has held still for [`STABLE_SAMPLES`], and it
     /// differs from the last one emitted.
     pub fn observe(&mut self, panel: &RgbaImage) -> Option<RgbaImage> {
-        if !header_is_item(&self.profile.regions, panel) {
+        if !looks_like_item(&self.profile.regions, panel) {
             self.pending = None;
             return None;
         }
@@ -75,32 +75,45 @@ pub fn hash_panel(panel: &RgbaImage) -> u64 {
     hash
 }
 
-/// Every header anchor must be warm (5★) or purple (4★) and the body anchor
-/// must be cream. The blurred inventory behind an empty panel slot fails
-/// one or the other.
-pub fn header_is_item(regions: &Regions, panel: &RgbaImage) -> bool {
-    let pixel = |(x, y): (u32, u32)| -> Option<[u8; 3]> {
-        (x < panel.width() && y < panel.height()).then(|| {
-            let [r, g, b, _] = panel.get_pixel(x, y).0;
-            [r, g, b]
-        })
+/// An item panel of any rarity shows at least one yellow star on the star
+/// row and a cream body. The blurred inventory behind an empty panel slot
+/// has neither; the header tint is deliberately not consulted so 1★–5★
+/// artifacts and weapons all pass.
+pub fn looks_like_item(regions: &Regions, panel: &RgbaImage) -> bool {
+    let (x, y) = regions.body_anchor;
+    let body_ok = x < panel.width() && y < panel.height() && {
+        let [r, g, b, _] = panel.get_pixel(x, y).0;
+        is_cream(r, g, b)
     };
-    let header_ok = regions
-        .header_anchors
-        .iter()
-        .all(|&at| pixel(at).is_some_and(|[r, g, b]| is_warm(r, g, b) || is_purple(r, g, b)));
-    let body_ok = pixel(regions.body_anchor).is_some_and(|[r, g, b]| is_cream(r, g, b));
-    header_ok && body_ok
+    body_ok && count_stars(regions, panel) >= 1
 }
 
-/// Orange through dark brown: the 5★ header gradient runs from
-/// `(187,104,50)` at the title strip down to `(114,88,83)`.
-fn is_warm(r: u8, g: u8, b: u8) -> bool {
-    r >= 100 && r > g && g > b && r - b >= 25
-}
-
-fn is_purple(r: u8, g: u8, b: u8) -> bool {
-    b >= 120 && b > r && b > g.saturating_add(30)
+/// Number of yellow star blobs along the star row (runs of ≥6 yellow
+/// pixels); rarity for artifacts and weapons alike.
+pub fn count_stars(regions: &Regions, panel: &RgbaImage) -> u8 {
+    let y = regions.star_row_y;
+    let (x0, x1) = regions.star_x_range;
+    if y >= panel.height() {
+        return 0;
+    }
+    let mut stars = 0u8;
+    let mut run = 0u32;
+    for x in x0..x1.min(panel.width()) {
+        let [r, g, b, _] = panel.get_pixel(x, y).0;
+        let yellow = r >= 200 && g >= 150 && b <= 120;
+        if yellow {
+            run += 1;
+        } else {
+            if run >= 6 {
+                stars += 1;
+            }
+            run = 0;
+        }
+    }
+    if run >= 6 {
+        stars += 1;
+    }
+    stars
 }
 
 /// The body background, `(236,229,216)` on the fixture.
@@ -130,12 +143,11 @@ mod tests {
     }
 
     #[test]
-    fn fixture_header_is_item() {
-        assert!(header_is_item(&GENSHIN.regions, &fixture()));
-        assert!(!header_is_item(&GENSHIN.regions, &RgbaImage::from_pixel(503, 849, Rgba([255, 255, 255, 255]))));
-        assert!(is_purple(155, 109, 200));
-        assert!(is_warm(187, 104, 50) && is_warm(114, 88, 83));
-        assert!(!is_warm(236, 229, 216) && is_cream(236, 229, 216));
+    fn fixture_looks_like_item() {
+        assert!(looks_like_item(&GENSHIN.regions, &fixture()));
+        assert_eq!(count_stars(&GENSHIN.regions, &fixture()), 5);
+        assert!(!looks_like_item(&GENSHIN.regions, &RgbaImage::from_pixel(503, 849, Rgba([255, 255, 255, 255]))));
+        assert!(is_cream(236, 229, 216));
     }
 
     #[test]

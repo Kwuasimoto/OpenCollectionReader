@@ -50,7 +50,6 @@ pub struct Regions {
     pub body_row_pitch: f32,
     pub body_rows: usize,
     /// Background samples that must look like the header for a panel to count.
-    pub header_anchors: [(u32, u32); 2],
     /// Background sample that must look like the body.
     pub body_anchor: (u32, u32),
     /// Inside the "Equipped:" strip, right of its text.

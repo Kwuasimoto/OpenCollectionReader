@@ -186,31 +186,9 @@ fn parse_equipped(s: &str) -> String {
 }
 
 
-/// Number of yellow star blobs along the star row.
+/// Rarity = stars on the star row (shared with the detector).
 pub fn rarity_from_stars(regions: &Regions, panel: &RgbaImage) -> u8 {
-    let y = regions.star_row_y;
-    let (x0, x1) = regions.star_x_range;
-    if y >= panel.height() {
-        return 0;
-    }
-    let mut stars = 0u8;
-    let mut run = 0u32;
-    for x in x0..x1.min(panel.width()) {
-        let [r, g, b, _] = panel.get_pixel(x, y).0;
-        let yellow = r >= 200 && g >= 150 && b <= 120;
-        if yellow {
-            run += 1;
-        } else {
-            if run >= 6 {
-                stars += 1;
-            }
-            run = 0;
-        }
-    }
-    if run >= 6 {
-        stars += 1;
-    }
-    stars
+    crate::detect::count_stars(regions, panel)
 }
 
 /// The padlock glyph is coral (`~(254,138,117)`) when locked and grey when
