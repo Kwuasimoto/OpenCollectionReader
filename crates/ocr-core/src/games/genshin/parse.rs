@@ -164,7 +164,7 @@ fn parse_substat(line: &str, rarity: u8) -> Result<Substat, ParseError> {
 /// `"Equipped: Xiangling"` → `"Xiangling"`. Unknown names (the Traveler's
 /// player-chosen name, or a misread) become `""` with a warning rather than
 /// blocking the artifact.
-pub(crate) fn parse_equipped(s: &str) -> String {
+pub fn parse_equipped(s: &str) -> String {
     let s = s.trim();
     let rest = match s.to_ascii_lowercase().find("equipped") {
         Some(i) => &s[i + "equipped".len()..],

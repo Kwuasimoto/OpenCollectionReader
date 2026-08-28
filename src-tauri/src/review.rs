@@ -7,7 +7,7 @@
 use base64::Engine;
 use ocr_core::model::{Artifact, Weapon};
 use ocr_core::ocr::{PanelText, TextRecognizer, WeaponText, build_recognizer, read_panel, read_weapon_panel};
-use ocr_core::{GENSHIN, Kind, parse, vocab};
+use ocr_core::{GENSHIN, Kind, parse, vocab, weapon};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -126,6 +126,10 @@ pub struct SampleDraft {
     /// Weapon-region reading and parse, when the panel is a weapon.
     pub weapon_text: Option<WeaponText>,
     pub weapon: Option<Weapon>,
+    /// When the weapon parser refused: whatever pieces still read cleanly
+    /// (name → key, lock, equipped, level if the badge parsed), so the form
+    /// starts close instead of blank.
+    pub weapon_guess: Option<Weapon>,
     /// Why the parser refused, if it did.
     pub error: Option<String>,
     /// An existing label, if this panel was reviewed before.
@@ -143,17 +147,20 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
     let text = read_panel(rec.as_ref(), &GENSHIN, &panel).map_err(|e| e.to_string())?;
     let kind = (GENSHIN.kind_of)(&text.slot);
     let rarity = parse::rarity_from_stars(&GENSHIN.regions, &panel);
-    let (artifact, weapon_text, weapon, error) = match kind {
+    let (artifact, weapon_text, weapon, weapon_guess, error) = match kind {
         Some(Kind::Weapon) => {
             let wt = read_weapon_panel(rec.as_ref(), &GENSHIN, &panel).map_err(|e| e.to_string())?;
             match (GENSHIN.parse_weapon)(&GENSHIN.regions, &GENSHIN.weapon_regions, &wt, &panel) {
-                Ok(w) => (None, Some(wt), Some(w), None),
-                Err(e) => (None, Some(wt), None, Some(e.to_string())),
+                Ok(w) => (None, Some(wt), Some(w), None, None),
+                Err(e) => {
+                    let guess = weapon_guess(&wt, &panel);
+                    (None, Some(wt), None, Some(guess), Some(e.to_string()))
+                }
             }
         }
         _ => match (GENSHIN.parse)(&GENSHIN.regions, &text, &panel) {
-            Ok(a) => (Some(a), None, None, None),
-            Err(e) => (None, None, None, Some(e.to_string())),
+            Ok(a) => (Some(a), None, None, None, None),
+            Err(e) => (None, None, None, None, Some(e.to_string())),
         },
     };
     let label = read_labels(&dir).into_iter().find(|l| l.id == id);
@@ -166,9 +173,22 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
         artifact,
         weapon_text,
         weapon,
+        weapon_guess,
         error,
         label,
     })
+}
+
+fn weapon_guess(wt: &WeaponText, panel: &image::RgbaImage) -> Weapon {
+    let (level, ascension) = weapon::parse_level(&wt.level).unwrap_or((1, 0));
+    Weapon {
+        key: vocab::snap_weapon(&wt.name).map(|(k, _)| k.to_string()).unwrap_or_default(),
+        level,
+        ascension,
+        refinement: weapon::parse_refinement(&wt.refinement).unwrap_or(1),
+        location: parse::parse_equipped(&wt.equipped),
+        lock: parse::lock_is_coral(GENSHIN.weapon_regions.lock, panel),
+    }
 }
 
 #[tauri::command]

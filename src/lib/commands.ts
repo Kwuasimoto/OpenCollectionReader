@@ -69,6 +69,8 @@ export type SampleDraft = {
   artifact: import("./events").Artifact | null;
   weaponText: WeaponText | null;
   weapon: Weapon | null;
+  /** Best-effort pieces when the weapon parser refused. */
+  weaponGuess: Weapon | null;
   error: string | null;
   label: Label | null;
 };

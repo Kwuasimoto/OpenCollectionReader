@@ -99,7 +99,7 @@ function artifactFormFrom(name: string, mainValue: string, a: Artifact): Artifac
 function weaponFormFrom(draft: SampleDraft, label: Label | null): WeaponForm {
   const f = emptyWeaponForm();
   const t = draft.weaponText;
-  const w: Weapon | null = label?.weapon ?? draft.weapon;
+  const w: Weapon | null = label?.weapon ?? draft.weapon ?? draft.weaponGuess;
   f.name = label?.name ?? t?.name ?? "";
   f.rarity = String(label?.rarity || draft.rarity || 4);
   f.baseAtk = label?.baseAtk ?? t?.baseAtk ?? "";
