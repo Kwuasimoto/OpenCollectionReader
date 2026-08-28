@@ -176,12 +176,15 @@ fn parse_equipped(s: &str) -> String {
     }
     match vocab::snap_character(name) {
         Some(key) => key.to_string(),
+        // Every character name is in the vocab except the Traveler's, which
+        // the player chooses; GOOD's location key for them is "Traveler".
         None => {
-            log::warn!("unknown equipped character {name:?}; leaving location empty");
-            String::new()
+            log::debug!("equipped name {name:?} is not a known character; attributing to the Traveler");
+            "Traveler".to_string()
         }
     }
 }
+
 
 /// Number of yellow star blobs along the star row.
 pub fn rarity_from_stars(regions: &Regions, panel: &RgbaImage) -> u8 {
@@ -441,8 +444,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_character_is_empty_location() {
-        assert_eq!(parse_equipped("Equipped: Aether"), "");
+    fn unknown_character_is_the_traveler() {
+        assert_eq!(parse_equipped("Equipped: Aether"), "Traveler");
+        assert_eq!(parse_equipped("Equipped: xXDarkLord99Xx"), "Traveler");
+        assert_eq!(parse_equipped(""), "");
         assert_eq!(parse_equipped("Equipped Xiangting"), "Xiangling");
         assert_eq!(parse_equipped("Equipped? Kaedehara Kazuha"), "KaedeharaKazuha");
     }

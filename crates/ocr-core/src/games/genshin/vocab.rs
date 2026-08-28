@@ -78,7 +78,8 @@ pub const SET_KEYS: &[&str] = &[
 ];
 
 /// Non-traveler characters. The Traveler's in-game name is player-chosen,
-/// so pieces equipped on them cannot be attributed and get `location: ""`.
+/// so an equipped name that snaps to nothing is attributed to `"Traveler"`
+/// (GOOD's location key for them) by the parser.
 pub const CHARACTER_KEYS: &[&str] = &[
     "Aino",
     "Albedo",

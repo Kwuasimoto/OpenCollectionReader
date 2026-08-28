@@ -295,7 +295,8 @@ export function Review() {
             <label className="text-xs text-neutral-400">
               Equipped on
               <select value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className={`${field} mt-1 w-full`}>
-                <option value="">— (unequipped / Traveler)</option>
+                <option value="">— (unequipped)</option>
+                <option value="Traveler">Traveler</option>
                 {vocab?.characters.map((k) => (
                   <option key={k} value={k}>
                     {spaced(k)}
