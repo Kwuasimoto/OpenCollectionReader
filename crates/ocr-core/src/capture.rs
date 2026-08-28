@@ -1,7 +1,8 @@
 //! Frames from the game window via Windows Graphics Capture, cropped to the
-//! artifact panel. The same API OBS uses: no input, no hooks, no memory.
+//! item panel. The same API OBS uses: no input, no hooks, no memory.
 
-use crate::layout;
+use crate::layout::Rect;
+use crate::profile::GameProfile;
 use image::RgbaImage;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,16 +19,14 @@ use windows_capture::{
     window::Window,
 };
 
-pub const WINDOW_TITLE: &str = "Genshin Impact";
-const SUPPORTED: (i32, i32) = (1920, 1080);
 const STOP_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
-    #[error("game window not found (looking for a title containing {WINDOW_TITLE:?})")]
-    WindowNotFound,
-    #[error("game window is {0}x{1}; v1 supports 1920x1080 borderless only")]
-    UnsupportedSize(i32, i32),
+    #[error("game window not found (looking for a title containing {0:?})")]
+    WindowNotFound(&'static str),
+    #[error("game window is {0}x{1}; v1 supports {2}x{3} borderless only")]
+    UnsupportedSize(i32, i32, i32, i32),
     #[error("capture failed: {0}")]
     Failed(String),
 }
@@ -37,11 +36,13 @@ pub type PanelSink = Box<dyn FnMut(RgbaImage) + Send>;
 
 struct Flags {
     stop: Arc<AtomicBool>,
+    panel: Rect,
     on_panel: PanelSink,
 }
 
 struct Handler {
     stop: Arc<AtomicBool>,
+    panel: Rect,
     on_panel: PanelSink,
     scratch: Vec<u8>,
     warned_size: bool,
@@ -54,6 +55,7 @@ impl GraphicsCaptureApiHandler for Handler {
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
         Ok(Self {
             stop: ctx.flags.stop,
+            panel: ctx.flags.panel,
             on_panel: ctx.flags.on_panel,
             scratch: Vec::new(),
             warned_size: false,
@@ -69,11 +71,11 @@ impl GraphicsCaptureApiHandler for Handler {
             control.stop();
             return Ok(());
         }
-        let p = layout::PANEL;
+        let p = self.panel;
         if frame.width() < p.x + p.w || frame.height() < p.y + p.h {
             if !self.warned_size {
                 log::warn!(
-                    "frame is {}x{}, smaller than the panel needs; is the game still 1920x1080?",
+                    "frame is {}x{}, smaller than the panel needs; has the game been resized?",
                     frame.width(),
                     frame.height()
                 );
@@ -106,15 +108,18 @@ impl GraphicsCaptureApiHandler for Handler {
 /// `CaptureControl::stop`, so a stop request takes effect within one poll
 /// even if the game has stopped delivering frames.
 pub fn run_capture(
+    profile: &GameProfile,
     stop: Arc<AtomicBool>,
     interval: Duration,
     on_panel: PanelSink,
 ) -> Result<(), CaptureError> {
-    let window = Window::from_contains_name(WINDOW_TITLE).map_err(|_| CaptureError::WindowNotFound)?;
+    let window = Window::from_contains_name(profile.window_title)
+        .map_err(|_| CaptureError::WindowNotFound(profile.window_title))?;
     let failed = |e: windows_capture::window::Error| CaptureError::Failed(e.to_string());
     let size = (window.width().map_err(failed)?, window.height().map_err(failed)?);
-    if size != SUPPORTED {
-        return Err(CaptureError::UnsupportedSize(size.0, size.1));
+    let want = profile.supported_size;
+    if size != want {
+        return Err(CaptureError::UnsupportedSize(size.0, size.1, want.0, want.1));
     }
     log::info!("capturing {:?} ({}x{})", window.title().unwrap_or_default(), size.0, size.1);
     let settings = Settings::new(
@@ -125,7 +130,7 @@ pub fn run_capture(
         MinimumUpdateIntervalSettings::Custom(interval),
         DirtyRegionSettings::Default,
         ColorFormat::Rgba8,
-        Flags { stop: Arc::clone(&stop), on_panel },
+        Flags { stop: Arc::clone(&stop), panel: profile.panel, on_panel },
     );
     let control = Handler::start_free_threaded(settings)
         .map_err(|e| CaptureError::Failed(format!("{e:?}")))?;

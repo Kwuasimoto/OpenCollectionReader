@@ -6,6 +6,7 @@
 //! still for two samples and differs from the last one saved.
 
 use image::RgbaImage;
+use ocr_core::GENSHIN;
 use ocr_core::capture::{self, CaptureError};
 use ocr_core::detect::Detector;
 use ocr_core::pipeline::SAMPLE_INTERVAL;
@@ -33,7 +34,7 @@ fn main() {
         });
     }
 
-    let mut detector = Detector::new();
+    let mut detector = Detector::new(&GENSHIN);
     let save_dir = dir.clone();
     let on_panel = Box::new(move |sample: RgbaImage| {
         if let Some(panel) = detector.observe(&sample) {
@@ -47,10 +48,10 @@ fn main() {
     });
 
     println!("watching for {seconds}s; click through your artifacts. Saving to {}", dir.display());
-    match capture::run_capture(stop, SAMPLE_INTERVAL, on_panel) {
+    match capture::run_capture(&GENSHIN, stop, SAMPLE_INTERVAL, on_panel) {
         Ok(()) => println!("done"),
-        Err(CaptureError::WindowNotFound) => {
-            eprintln!("Genshin Impact window not found — is the game running?");
+        Err(CaptureError::WindowNotFound(title)) => {
+            eprintln!("{title} window not found — is the game running?");
             std::process::exit(1);
         }
         Err(e) => {

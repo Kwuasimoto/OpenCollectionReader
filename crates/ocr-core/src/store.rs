@@ -115,7 +115,7 @@ mod tests {
             main_stat_key: "enerRech_".into(),
             location: location.into(),
             lock: true,
-            substats: vec![Substat { key: "critRate_".into(), value: 6.6 }],
+            substats: vec![Substat { key: "critRate_".into(), value: 6.6, unactivated: false }],
         }
     }
 

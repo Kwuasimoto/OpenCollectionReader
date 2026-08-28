@@ -1,31 +1,32 @@
-//! Decide when a *new* artifact panel is on screen, so OCR runs once per
-//! artifact the player clicks instead of once per frame.
+//! Decide when a *new* item panel is on screen, so recognition runs once per
+//! item the player clicks instead of once per frame.
 
-use crate::layout;
+use crate::profile::{GameProfile, Regions};
 use image::RgbaImage;
 
 /// Consecutive identical samples before a panel counts as settled. At 10
 /// samples/s this is a 200ms hold, longer than the game's panel animation.
 const STABLE_SAMPLES: u8 = 2;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Detector {
-    /// Hash of the panel most recently handed to OCR.
+    profile: &'static GameProfile,
+    /// Hash of the panel most recently handed to recognition.
     last_emitted: Option<u64>,
     /// Candidate hash and how many consecutive samples have matched it.
     pending: Option<(u64, u8)>,
 }
 
 impl Detector {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(profile: &'static GameProfile) -> Self {
+        Self { profile, last_emitted: None, pending: None }
     }
 
     /// Feed one panel crop per sample. Returns the panel when its header
-    /// looks like an artifact, it has held still for [`STABLE_SAMPLES`], and
-    /// it differs from the last one emitted.
+    /// looks like an item, it has held still for [`STABLE_SAMPLES`], and it
+    /// differs from the last one emitted.
     pub fn observe(&mut self, panel: &RgbaImage) -> Option<RgbaImage> {
-        if !header_is_artifact(panel) {
+        if !header_is_item(&self.profile.regions, panel) {
             self.pending = None;
             return None;
         }
@@ -49,7 +50,14 @@ impl Detector {
 
     /// Forget the last emitted panel, e.g. after capture restarts.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        self.last_emitted = None;
+        self.pending = None;
+    }
+}
+
+impl std::fmt::Debug for GameProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GameProfile").field("name", &self.name).finish_non_exhaustive()
     }
 }
 
@@ -70,17 +78,18 @@ pub fn hash_panel(panel: &RgbaImage) -> u64 {
 /// Every header anchor must be warm (5★) or purple (4★) and the body anchor
 /// must be cream. The blurred inventory behind an empty panel slot fails
 /// one or the other.
-pub fn header_is_artifact(panel: &RgbaImage) -> bool {
+pub fn header_is_item(regions: &Regions, panel: &RgbaImage) -> bool {
     let pixel = |(x, y): (u32, u32)| -> Option<[u8; 3]> {
         (x < panel.width() && y < panel.height()).then(|| {
             let [r, g, b, _] = panel.get_pixel(x, y).0;
             [r, g, b]
         })
     };
-    let header_ok = layout::HEADER_ANCHORS.iter().all(|&at| {
-        pixel(at).is_some_and(|[r, g, b]| is_warm(r, g, b) || is_purple(r, g, b))
-    });
-    let body_ok = pixel(layout::BODY_ANCHOR).is_some_and(|[r, g, b]| is_cream(r, g, b));
+    let header_ok = regions
+        .header_anchors
+        .iter()
+        .all(|&at| pixel(at).is_some_and(|[r, g, b]| is_warm(r, g, b) || is_purple(r, g, b)));
+    let body_ok = pixel(regions.body_anchor).is_some_and(|[r, g, b]| is_cream(r, g, b));
     header_ok && body_ok
 }
 
@@ -102,6 +111,7 @@ fn is_cream(r: u8, g: u8, b: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::games::GENSHIN;
     use image::Rgba;
 
     fn fixture() -> RgbaImage {
@@ -120,9 +130,9 @@ mod tests {
     }
 
     #[test]
-    fn fixture_header_is_artifact() {
-        assert!(header_is_artifact(&fixture()));
-        assert!(!header_is_artifact(&RgbaImage::from_pixel(503, 849, Rgba([255, 255, 255, 255]))));
+    fn fixture_header_is_item() {
+        assert!(header_is_item(&GENSHIN.regions, &fixture()));
+        assert!(!header_is_item(&GENSHIN.regions, &RgbaImage::from_pixel(503, 849, Rgba([255, 255, 255, 255]))));
         assert!(is_purple(155, 109, 200));
         assert!(is_warm(187, 104, 50) && is_warm(114, 88, 83));
         assert!(!is_warm(236, 229, 216) && is_cream(236, 229, 216));
@@ -136,7 +146,7 @@ mod tests {
 
     #[test]
     fn same_panel_emits_once_after_two_samples() {
-        let mut d = Detector::new();
+        let mut d = Detector::new(&GENSHIN);
         let panel = fixture();
         assert!(d.observe(&panel).is_none());
         assert!(d.observe(&panel).is_some());
@@ -146,7 +156,7 @@ mod tests {
 
     #[test]
     fn changed_panel_emits_again() {
-        let mut d = Detector::new();
+        let mut d = Detector::new(&GENSHIN);
         let a = fixture();
         let b = altered_fixture();
         d.observe(&a);
@@ -158,7 +168,7 @@ mod tests {
 
     #[test]
     fn flicker_does_not_emit() {
-        let mut d = Detector::new();
+        let mut d = Detector::new(&GENSHIN);
         let a = fixture();
         let b = altered_fixture();
         assert!(d.observe(&a).is_none());
@@ -168,8 +178,8 @@ mod tests {
     }
 
     #[test]
-    fn non_artifact_header_never_emits() {
-        let mut d = Detector::new();
+    fn non_item_header_never_emits() {
+        let mut d = Detector::new(&GENSHIN);
         let blank = RgbaImage::from_pixel(503, 849, Rgba([40, 40, 40, 255]));
         for _ in 0..4 {
             assert!(d.observe(&blank).is_none());
@@ -178,7 +188,7 @@ mod tests {
 
     #[test]
     fn reset_allows_the_same_panel_again() {
-        let mut d = Detector::new();
+        let mut d = Detector::new(&GENSHIN);
         let panel = fixture();
         d.observe(&panel);
         assert!(d.observe(&panel).is_some());

@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 pub struct Substat {
     pub key: String,
     pub value: f64,
+    /// Shown greyed with "(unactivated)" in game; omitted from JSON when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unactivated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,10 +70,10 @@ mod tests {
             location: "Xiangling".into(),
             lock: true,
             substats: vec![
-                Substat { key: "critRate_".into(), value: 6.6 },
-                Substat { key: "hp_".into(), value: 4.1 },
-                Substat { key: "atk".into(), value: 49.0 },
-                Substat { key: "critDMG_".into(), value: 14.0 },
+                Substat { key: "critRate_".into(), value: 6.6, unactivated: false },
+                Substat { key: "hp_".into(), value: 4.1, unactivated: false },
+                Substat { key: "atk".into(), value: 49.0, unactivated: false },
+                Substat { key: "critDMG_".into(), value: 14.0, unactivated: false },
             ],
         }
     }

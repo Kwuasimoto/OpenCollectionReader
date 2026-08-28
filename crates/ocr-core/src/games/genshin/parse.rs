@@ -1,59 +1,26 @@
-//! [`PanelText`] + panel pixels → GOOD [`Artifact`].
+//! [`PanelText`] + panel pixels → GOOD [`Artifact`] for Genshin Impact.
 //!
-//! Names are snapped to the closed vocab; numbers get the two digit fixes
-//! Windows OCR needs on the game font; substat values are checked against the
-//! roll tables so a misread digit is rejected instead of stored.
+//! Names are snapped to the closed vocab; numbers get the digit fixes OCR
+//! needs on the game font; substat values are checked against the roll
+//! tables so a misread digit is rejected instead of stored.
 
-use crate::layout;
+use super::vocab;
 use crate::model::{Artifact, Substat};
 use crate::ocr::PanelText;
-use crate::vocab;
+use crate::profile::{ParseError, Regions};
 use image::RgbaImage;
-use thiserror::Error;
 
-#[derive(Debug, Error, PartialEq)]
-pub enum ParseError {
-    #[error("unknown {what}: {text:?}")]
-    UnknownName { what: &'static str, text: String },
-    #[error("bad number in {what}: {text:?}")]
-    BadNumber { what: &'static str, text: String },
-    #[error("bad level: {0:?}")]
-    BadLevel(String),
-    #[error("bad rarity: counted {0} stars")]
-    BadRarity(u8),
-    #[error("implausible {key} = {value} for a {rarity}-star piece")]
-    ImplausibleValue { key: String, value: f64, rarity: u8 },
-}
-
-pub fn parse(text: &PanelText, panel: &RgbaImage) -> Result<Artifact, ParseError> {
+pub fn parse(regions: &Regions, text: &PanelText, panel: &RgbaImage) -> Result<Artifact, ParseError> {
     let slot_key = vocab::snap_slot(&text.slot).ok_or_else(|| unknown("slot", &text.slot))?;
     let (_, main_percent) = parse_value("main stat value", &text.main_value)?;
     let main_stat_key = stat_key("main stat", &text.main_label, main_percent)?;
     let level = parse_level(&text.level)?;
-    let rarity = rarity_from_stars(panel);
+    let rarity = rarity_from_stars(regions, panel);
     if !(1..=5).contains(&rarity) {
         return Err(ParseError::BadRarity(rarity));
     }
-    let lock = is_locked(panel);
-
-    // A piece with three substats shows the set name where the fourth
-    // substat would be, and the 2-piece bonus where the set name would be.
-    let mut subs: Vec<&str> = text.subs.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
-    let mut set_text = text.set.as_str();
-    if let Some(last) = subs.last()
-        && !last.contains('+')
-        && vocab::snap_set(last.trim_end_matches(':')).is_some()
-    {
-        set_text = last;
-        subs.pop();
-    }
-    let set_key = vocab::snap_set(set_text.trim_end_matches(':'))
-        .ok_or_else(|| unknown("set", set_text))?;
-
-    let substats = subs
-        .into_iter()
-        .map(|line| parse_substat(line, rarity))
-        .collect::<Result<Vec<_>, _>>()?;
+    let lock = is_locked(regions, panel);
+    let (substats, set_key) = parse_rows(&text.rows, rarity)?;
 
     Ok(Artifact {
         set_key: set_key.into(),
@@ -71,8 +38,46 @@ fn unknown(what: &'static str, text: &str) -> ParseError {
     ParseError::UnknownName { what, text: text.to_string() }
 }
 
-/// Fix the digit misreads Windows OCR makes on the game font, then keep only
-/// what a number needs: `"14.O%"` → `"14.0%"`, `"+2O"` → `"20"`.
+/// Body rows top to bottom: substats (`• Label+value`, optionally followed
+/// by `(unactivated)` on the same or the next row), then the set name, then
+/// bonus text that is ignored.
+fn parse_rows(rows: &[String], rarity: u8) -> Result<(Vec<Substat>, &'static str), ParseError> {
+    let mut substats: Vec<Substat> = Vec::new();
+    for row in rows {
+        let line = clean_row(row);
+        if line.is_empty() {
+            continue;
+        }
+        if line.contains('+') && line.chars().any(|c| c.is_ascii_digit()) {
+            substats.push(parse_substat(&line, rarity)?);
+        } else if is_unactivated_marker(&line) {
+            if let Some(last) = substats.last_mut() {
+                last.unactivated = true;
+            }
+        } else if let Some(set_key) = vocab::snap_set(line.trim_end_matches(':')) {
+            return Ok((substats, set_key));
+        } else {
+            return Err(unknown("body row", row));
+        }
+    }
+    Err(ParseError::NoSetName(rows.to_vec()))
+}
+
+/// Strips the leading bullet / unknown-glyph markers and trailing markers
+/// and whitespace, keeping a trailing `%` or `)`.
+fn clean_row(row: &str) -> String {
+    row.trim_start_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '('))
+        .trim_end_matches(|c: char| c.is_whitespace() || c == '?' || c == '•')
+        .to_string()
+}
+
+fn is_unactivated_marker(line: &str) -> bool {
+    let n = vocab::normalize(line);
+    n == "unactivated" || (n.len() >= 8 && strsim::jaro_winkler(&n, "unactivated") >= 0.85)
+}
+
+/// Fix the digit misreads OCR makes on the game font, then keep only what a
+/// number needs: `"14.O%"` → `"14.0%"`, `"+2O"` → `"20"`, `"4,780"` → `"4780"`.
 pub fn normalize_number(s: &str) -> String {
     s.chars()
         .map(|c| match c {
@@ -114,8 +119,12 @@ fn parse_level(s: &str) -> Result<u8, ParseError> {
 }
 
 fn parse_substat(line: &str, rarity: u8) -> Result<Substat, ParseError> {
-    let cleaned = line.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
-    let (label, value) = cleaned
+    // "DEF+7.3% (unactivated)" → flag, then parse "DEF+7.3%".
+    let (line, unactivated) = match line.find('(') {
+        Some(i) if is_unactivated_marker(&line[i..]) => (line[..i].trim_end(), true),
+        _ => (line, false),
+    };
+    let (label, value) = line
         .rsplit_once('+')
         .ok_or_else(|| ParseError::BadNumber { what: "substat", text: line.to_string() })?;
     let (value, percent) = parse_value("substat value", value)?;
@@ -123,7 +132,7 @@ fn parse_substat(line: &str, rarity: u8) -> Result<Substat, ParseError> {
     if !plausible_substat(&key, value, rarity) {
         return Err(ParseError::ImplausibleValue { key, value, rarity });
     }
-    Ok(Substat { key, value })
+    Ok(Substat { key, value, unactivated })
 }
 
 /// `"Equipped: Xiangling"` → `"Xiangling"`. Unknown names (the Traveler's
@@ -135,7 +144,7 @@ fn parse_equipped(s: &str) -> String {
         Some(i) => &s[i + "equipped".len()..],
         None => s,
     };
-    let name = rest.trim_start_matches(|c: char| c == ':' || c.is_whitespace()).trim();
+    let name = rest.trim_start_matches(|c: char| c == ':' || c == '?' || c.is_whitespace()).trim();
     if name.is_empty() {
         return String::new();
     }
@@ -149,9 +158,9 @@ fn parse_equipped(s: &str) -> String {
 }
 
 /// Number of yellow star blobs along the star row.
-pub fn rarity_from_stars(panel: &RgbaImage) -> u8 {
-    let y = layout::STAR_ROW_Y;
-    let (x0, x1) = layout::STAR_X_RANGE;
+pub fn rarity_from_stars(regions: &Regions, panel: &RgbaImage) -> u8 {
+    let y = regions.star_row_y;
+    let (x0, x1) = regions.star_x_range;
     if y >= panel.height() {
         return 0;
     }
@@ -177,8 +186,8 @@ pub fn rarity_from_stars(panel: &RgbaImage) -> u8 {
 
 /// The padlock glyph is coral (`~(254,138,117)`) when locked and grey when
 /// not. On the fixture the glyph covers ~23% of the box; grey scores 0.
-pub fn is_locked(panel: &RgbaImage) -> bool {
-    let r = layout::LOCK;
+pub fn is_locked(regions: &Regions, panel: &RgbaImage) -> bool {
+    let r = regions.lock;
     let (mut coral, mut total) = (0u32, 0u32);
     for y in r.y..(r.y + r.h).min(panel.height()) {
         for x in r.x..(r.x + r.w).min(panel.width()) {
@@ -240,13 +249,22 @@ pub fn plausible_substat(key: &str, value: f64, rarity: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::games::GENSHIN;
 
     fn fixture() -> RgbaImage {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/storm-cage.png");
         image::open(path).expect("fixtures/storm-cage.png present").to_rgba8()
     }
 
-    /// Raw strings Windows OCR produced for the fixture in the spike, warts included.
+    fn regions() -> &'static Regions {
+        &GENSHIN.regions
+    }
+
+    fn rows(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Raw strings OCR produced for the fixture in the spike, warts included.
     fn storm_cage_text() -> PanelText {
         PanelText {
             name: "Storm Cage".into(),
@@ -254,24 +272,26 @@ mod tests {
             main_label: "Energy Recharge".into(),
             main_value: "51.8%".into(),
             level: "+20".into(),
-            subs: [
-                "CRIT Rate+6.6%".into(),
-                "Hp+4.l%".into(),
-                "ATK+49".into(),
-                "CRIT DMG+14.O%".into(),
-            ],
-            set: "Emblem of Severed Fate:".into(),
+            rows: rows(&[
+                "• CRIT Rate+6.6%",
+                "• Hp+4.l%",
+                "• ATK+49",
+                "• CRIT DMG+14.O%",
+                "Emblem of Severed Fate:",
+                "?2-Piece Set: Energy Recharge",
+                "+20%",
+            ]),
             equipped: "Equipped: Xiangling".into(),
         }
     }
 
     fn sub(key: &str, value: f64) -> Substat {
-        Substat { key: key.into(), value }
+        Substat { key: key.into(), value, unactivated: false }
     }
 
     #[test]
     fn storm_cage_fixture_text_parses() {
-        let artifact = parse(&storm_cage_text(), &fixture()).unwrap();
+        let artifact = parse(regions(), &storm_cage_text(), &fixture()).unwrap();
         assert_eq!(
             artifact,
             Artifact {
@@ -297,7 +317,8 @@ mod tests {
         assert_eq!(normalize_number("14.O%"), "14.0%");
         assert_eq!(normalize_number("+2O"), "20");
         assert_eq!(normalize_number("4.l%"), "4.1%");
-        assert_eq!(parse_substat("• Hp+4.l%", 5), Ok(sub("hp_", 4.1)));
+        assert_eq!(normalize_number("4,780"), "4780");
+        assert_eq!(parse_substat("Hp+4.l%", 5), Ok(sub("hp_", 4.1)));
     }
 
     #[test]
@@ -309,34 +330,57 @@ mod tests {
     }
 
     #[test]
-    fn three_substats_shift_the_set_name_up() {
-        let mut text = storm_cage_text();
-        text.subs[3] = "Emblem of Severed Fate:".into();
-        text.set = "2-Piece Set: Energy Recharge".into();
-        let artifact = parse(&text, &fixture()).unwrap();
-        assert_eq!(artifact.substats.len(), 3);
-        assert_eq!(artifact.set_key, "EmblemOfSeveredFate");
+    fn three_and_two_substats_end_at_the_set_name() {
+        let three = rows(&["• CRIT Rate+6.6%", "• Hp+4.1%", "• ATK+49", "Emblem of Severed Fate:", "?2-Piece Set: Energy Recharge"]);
+        let (subs, set) = parse_rows(&three, 5).unwrap();
+        assert_eq!((subs.len(), set), (3, "EmblemOfSeveredFate"));
+
+        let two = rows(&["• HP+4.7%", "• DEF+4.1%", "Emblem of Severed Fate:", "?2-Piece Set: Energy Recharge", "+20%", "", ""]);
+        let (subs, set) = parse_rows(&two, 4).unwrap();
+        assert_eq!(subs, vec![sub("hp_", 4.7), sub("def_", 4.1)]);
+        assert_eq!(set, "EmblemOfSeveredFate");
+    }
+
+    #[test]
+    fn unactivated_inline_and_wrapped() {
+        let inline = rows(&["• DEF+23", "• DEF+7.3% (unactivated)", "Deepwood Memories:"]);
+        let (subs, _) = parse_rows(&inline, 5).unwrap();
+        assert_eq!(subs[1], Substat { key: "def_".into(), value: 7.3, unactivated: true });
+        assert!(!subs[0].unactivated);
+
+        let wrapped = rows(&["• HP+5.3%", "• Energy Recharge+4.5%", "(unactivated)", "Emblem of Severed Fate:", "?2-Piece"]);
+        let (subs, set) = parse_rows(&wrapped, 5).unwrap();
+        assert_eq!(subs.len(), 2);
+        assert!(subs[1].unactivated && !subs[0].unactivated);
+        assert_eq!(set, "EmblemOfSeveredFate");
+    }
+
+    #[test]
+    fn missing_set_name_is_an_error() {
+        let bad = rows(&["• DEF+23", "• ATK+14", "", "", "", "", ""]);
+        assert!(matches!(parse_rows(&bad, 5), Err(ParseError::NoSetName(_))));
     }
 
     #[test]
     fn unequipped_is_empty_location() {
         let mut text = storm_cage_text();
         text.equipped = String::new();
-        assert_eq!(parse(&text, &fixture()).unwrap().location, "");
+        assert_eq!(parse(regions(), &text, &fixture()).unwrap().location, "");
     }
 
     #[test]
     fn unknown_character_is_empty_location() {
         assert_eq!(parse_equipped("Equipped: Aether"), "");
         assert_eq!(parse_equipped("Equipped Xiangting"), "Xiangling");
+        assert_eq!(parse_equipped("Equipped? Kaedehara Kazuha"), "KaedeharaKazuha");
     }
 
     #[test]
     fn implausible_substat_rejected() {
         let mut text = storm_cage_text();
-        text.subs[0] = "CRIT Rate+6.5%".into();
+        text.rows[0] = "• CRIT Rate+6.5%".into();
         assert_eq!(
-            parse(&text, &fixture()),
+            parse(regions(), &text, &fixture()),
             Err(ParseError::ImplausibleValue { key: "critRate_".into(), value: 6.5, rarity: 5 })
         );
     }
@@ -363,11 +407,11 @@ mod tests {
 
     #[test]
     fn rarity_from_fixture_is_5() {
-        assert_eq!(rarity_from_stars(&fixture()), 5);
+        assert_eq!(rarity_from_stars(regions(), &fixture()), 5);
     }
 
     #[test]
     fn lock_from_fixture_is_true() {
-        assert!(is_locked(&fixture()));
+        assert!(is_locked(regions(), &fixture()));
     }
 }

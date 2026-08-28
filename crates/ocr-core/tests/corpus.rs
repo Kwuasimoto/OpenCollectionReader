@@ -1,0 +1,127 @@
+//! Accuracy over the labeled corpus. Prints per-field accuracy and every
+//! failing sample; fails when overall accuracy drops below `MIN_ACCURACY`.
+//!
+//!   cargo test -p ocr-core --test corpus -- --nocapture
+//!   OCR_ENGINE=windows cargo test -p ocr-core --test corpus -- --nocapture
+
+use ocr_core::GENSHIN;
+use ocr_core::model::{Artifact, Substat};
+use ocr_core::ocr::{TextRecognizer, read_panel};
+use ocr_core::parse;
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+const MIN_ACCURACY: f64 = 0.0;
+
+fn expected_artifact(row: &Value) -> Artifact {
+    let a = &row["artifact"];
+    Artifact {
+        set_key: a["setKey"].as_str().unwrap().into(),
+        slot_key: a["slotKey"].as_str().unwrap().into(),
+        level: a["level"].as_u64().unwrap() as u8,
+        rarity: a["rarity"].as_u64().unwrap() as u8,
+        main_stat_key: a["mainStatKey"].as_str().unwrap().into(),
+        location: a["location"].as_str().unwrap().into(),
+        lock: a["lock"].as_bool().unwrap(),
+        substats: a["substats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| Substat {
+                key: s["key"].as_str().unwrap().into(),
+                value: s["value"].as_f64().unwrap(),
+                unactivated: s["unactivated"].as_bool().unwrap_or(false),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn corpus_accuracy() {
+    let engine = std::env::var("OCR_ENGINE").unwrap_or_else(|_| "crnn".into());
+    let recognizer: Box<dyn TextRecognizer> = match engine.as_str() {
+        #[cfg(feature = "windows-ocr")]
+        "windows" => Box::new(ocr_core::ocr::WindowsOcr::new().expect("Windows OCR")),
+        #[cfg(feature = "crnn")]
+        "crnn" => {
+            if GENSHIN.model.is_empty() {
+                eprintln!("skipping: no trained model for {} yet", GENSHIN.name);
+                return;
+            }
+            Box::new(ocr_core::crnn::CrnnRecognizer::from_profile(&GENSHIN).expect("line model"))
+        }
+        other => panic!("unknown OCR_ENGINE {other:?} (or its feature is not compiled in)"),
+    };
+    let split = std::env::var("OCR_SPLIT").unwrap_or_else(|_| "all".into());
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/samples");
+    let labels = std::fs::read_to_string(format!("{root}/labels.jsonl")).expect("labels.jsonl");
+
+    let fields = ["set", "slot", "level", "rarity", "main", "location", "lock", "substats", "mainValue"];
+    let mut wrong: BTreeMap<&str, u32> = fields.iter().map(|f| (*f, 0)).collect();
+    let (mut total, mut perfect, mut rejected) = (0u32, 0u32, 0u32);
+    let mut failures: Vec<String> = Vec::new();
+
+    for line in labels.lines().filter(|l| !l.trim().is_empty()) {
+        let row: Value = serde_json::from_str(line).unwrap();
+        let id = row["id"].as_str().unwrap();
+        let n: u32 = id.parse().unwrap();
+        if (split == "even" && n % 2 == 1) || (split == "odd" && n % 2 == 0) {
+            continue;
+        }
+        total += 1;
+        let panel = image::open(format!("{root}/{id}.png")).unwrap().to_rgba8();
+        let expected = expected_artifact(&row);
+        let text = match read_panel(recognizer.as_ref(), &GENSHIN, &panel) {
+            Ok(t) => t,
+            Err(e) => {
+                rejected += 1;
+                failures.push(format!("{id}: ocr error {e}"));
+                continue;
+            }
+        };
+        let main_value_ok = parse::normalize_number(&text.main_value) == parse::normalize_number(row["mainValue"].as_str().unwrap());
+        if !main_value_ok {
+            *wrong.get_mut("mainValue").unwrap() += 1;
+        }
+        match parse::parse(&GENSHIN.regions, &text, &panel) {
+            Err(e) => {
+                rejected += 1;
+                failures.push(format!("{id}: {e}\n      text: {text:?}"));
+            }
+            Ok(got) => {
+                let mut diffs = Vec::new();
+                let mut check = |field: &'static str, ok: bool, detail: String| {
+                    if !ok {
+                        *wrong.get_mut(field).unwrap() += 1;
+                        diffs.push(format!("{field}: {detail}"));
+                    }
+                };
+                check("set", got.set_key == expected.set_key, format!("{} vs {}", got.set_key, expected.set_key));
+                check("slot", got.slot_key == expected.slot_key, format!("{} vs {}", got.slot_key, expected.slot_key));
+                check("level", got.level == expected.level, format!("{} vs {}", got.level, expected.level));
+                check("rarity", got.rarity == expected.rarity, format!("{} vs {}", got.rarity, expected.rarity));
+                check("main", got.main_stat_key == expected.main_stat_key, format!("{} vs {}", got.main_stat_key, expected.main_stat_key));
+                check("location", got.location == expected.location, format!("{:?} vs {:?}", got.location, expected.location));
+                check("lock", got.lock == expected.lock, format!("{} vs {}", got.lock, expected.lock));
+                check("substats", got.substats == expected.substats, format!("{:?}\n      vs  {:?}", got.substats, expected.substats));
+                if diffs.is_empty() && main_value_ok {
+                    perfect += 1;
+                } else {
+                    if !main_value_ok {
+                        diffs.push(format!("mainValue: {:?} vs {:?}", text.main_value, row["mainValue"]));
+                    }
+                    failures.push(format!("{id}: {}", diffs.join("; ")));
+                }
+            }
+        }
+    }
+
+    let accuracy = f64::from(perfect) / f64::from(total);
+    println!("\n== corpus accuracy ({engine}, split={split}): {perfect}/{total} perfect = {:.1}%  (rejected {rejected})", accuracy * 100.0);
+    println!("wrong by field: {wrong:?}");
+    println!("failures ({}):", failures.len());
+    for f in &failures {
+        println!("  {f}");
+    }
+    assert!(accuracy >= MIN_ACCURACY, "accuracy {accuracy:.3} below {MIN_ACCURACY}");
+}

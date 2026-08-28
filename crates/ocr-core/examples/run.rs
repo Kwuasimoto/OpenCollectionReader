@@ -4,6 +4,7 @@
 //!
 //! Open Bag → Artifacts in game, click a few pieces, watch the events.
 
+use ocr_core::GENSHIN;
 use ocr_core::pipeline::{Config, Event, start};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -31,7 +32,7 @@ fn main() {
     log::set_max_level(log::LevelFilter::Debug);
 
     let cfg = Config { output, input: None, rejects_dir: PathBuf::from("rejects") };
-    let handle = match start(cfg, |event: Event| println!("EVENT {}", serde_json::to_string(&event).unwrap())) {
+    let handle = match start(&GENSHIN, cfg, |event: Event| println!("EVENT {}", serde_json::to_string(&event).unwrap())) {
         Ok(handle) => {
             println!("store already holds {} artifacts", handle.initial_count());
             handle

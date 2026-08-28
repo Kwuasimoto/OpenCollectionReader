@@ -1,16 +1,22 @@
-//! OpenCollectionReader core: `capture → detect → ocr → parse → store`.
+//! OpenCollectionReader core: `capture → detect → read → parse → store`.
 //!
-//! No UI knowledge lives here. The Tauri shell drives [`pipeline::start`]
-//! and forwards [`pipeline::Event`]s to the frontend.
+//! No UI knowledge lives here. The Tauri shell picks a [`GameProfile`],
+//! drives [`pipeline::start`] and forwards [`pipeline::Event`]s to the
+//! frontend.
 
 pub mod capture;
+#[cfg(feature = "crnn")]
+pub mod crnn;
 pub mod detect;
+pub mod games;
 pub mod layout;
 pub mod model;
 pub mod ocr;
-pub mod parse;
 pub mod pipeline;
+pub mod profile;
 pub mod store;
-pub mod vocab;
 
+pub use games::GENSHIN;
+pub use games::genshin::{parse, vocab};
 pub use model::{Artifact, GoodFile, Substat};
+pub use profile::GameProfile;

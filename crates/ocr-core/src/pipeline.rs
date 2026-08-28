@@ -1,11 +1,11 @@
-//! Wires `capture → detect → ocr → parse → store` on a background thread and
-//! reports through [`Event`]s. The only entry point a UI needs.
+//! Wires `capture → detect → read → parse → store` on a background thread
+//! and reports through [`Event`]s. The only entry point a UI needs.
 
 use crate::capture::{self, CaptureError, PanelSink};
 use crate::detect::Detector;
 use crate::model::Artifact;
-use crate::ocr::{self, PanelText, WindowsOcr};
-use crate::parse;
+use crate::ocr::{self, TextRecognizer};
+use crate::profile::GameProfile;
 use crate::store::{Store, Upsert};
 use image::RgbaImage;
 use serde::Serialize;
@@ -16,7 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
-/// Panel samples per second come from this; OCR only runs on change.
+/// Panel samples per second come from this; recognition only runs on change.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
@@ -85,8 +85,8 @@ impl Handle {
         self.initial_count
     }
 
-    /// Signals the pipeline to stop and waits for it (at most one sample
-    /// interval plus whatever OCR is in flight).
+    /// Signals the pipeline to stop and waits for it (at most one poll
+    /// interval plus whatever recognition is in flight).
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
@@ -101,25 +101,31 @@ impl Drop for Handle {
     }
 }
 
-/// Starts the pipeline. Returns once the store is loaded and the OCR engine
-/// is up, so those failures surface here rather than in the log alone.
-pub fn start(cfg: Config, sink: impl Fn(Event) + Send + Sync + 'static) -> Result<Handle, PipelineError> {
+/// Starts the pipeline for one game. Returns once the store is loaded and
+/// the recognizer is built, so those failures surface here rather than in
+/// the log alone.
+pub fn start(
+    profile: &'static GameProfile,
+    cfg: Config,
+    sink: impl Fn(Event) + Send + Sync + 'static,
+) -> Result<Handle, PipelineError> {
     let stop = Arc::new(AtomicBool::new(false));
     let (ready_tx, ready_rx) = mpsc::channel::<Result<usize, PipelineError>>();
     let thread_stop = Arc::clone(&stop);
     let thread = std::thread::Builder::new()
         .name("ocr-pipeline".into())
         .spawn(move || {
-            // WinRT objects are created on the thread that uses them.
+            // Engine objects are created on the thread that uses them.
             let init = || -> Result<Session, PipelineError> {
                 let store = Store::load(cfg.input.as_deref().unwrap_or(&cfg.output))?;
                 log::info!("store has {} artifacts", store.len());
-                let ocr = WindowsOcr::new()?;
+                let recognizer = ocr::build_recognizer(profile)?;
                 Ok(Session {
+                    profile,
                     cfg,
                     store,
-                    ocr,
-                    detector: Detector::new(),
+                    recognizer,
+                    detector: Detector::new(profile),
                     session_count: 0,
                     state: State::Searching,
                     sink: Box::new(sink),
@@ -141,9 +147,10 @@ pub fn start(cfg: Config, sink: impl Fn(Event) + Send + Sync + 'static) -> Resul
 }
 
 struct Session {
+    profile: &'static GameProfile,
     cfg: Config,
     store: Store,
-    ocr: WindowsOcr,
+    recognizer: Box<dyn TextRecognizer + Send>,
     detector: Detector,
     session_count: usize,
     state: State,
@@ -162,18 +169,19 @@ impl Session {
 
     fn on_panel(&mut self, sample: RgbaImage) {
         if self.state != State::Watching {
-            self.set_state(State::Watching, "Watching Genshin Impact (1920x1080)");
+            let (w, h) = self.profile.supported_size;
+            self.set_state(State::Watching, format!("Watching {} ({w}x{h})", self.profile.name));
         }
         let Some(panel) = self.detector.observe(&sample) else {
             return;
         };
         let started = Instant::now();
-        let text = match ocr::read_panel(&self.ocr, &panel) {
+        let text = match ocr::read_panel(self.recognizer.as_ref(), self.profile, &panel) {
             Ok(text) => text,
             Err(e) => return self.reject(format!("ocr: {e}"), &panel),
         };
         log::debug!("panel text: {text:?}");
-        let artifact = match parse::parse(&text, &panel) {
+        let artifact = match (self.profile.parse)(&self.profile.regions, &text, &panel) {
             Ok(artifact) => artifact,
             Err(e) => return self.reject(format!("{e} — text: {text:?}"), &panel),
         };
@@ -230,6 +238,7 @@ fn lock(s: &Mutex<Session>) -> MutexGuard<'_, Session> {
 }
 
 fn run(session: Session, stop: Arc<AtomicBool>) {
+    let profile = session.profile;
     let session = Arc::new(Mutex::new(session));
 
     while !stop.load(Ordering::Relaxed) {
@@ -237,7 +246,7 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
             let session = Arc::clone(&session);
             Box::new(move |panel| lock(&session).on_panel(panel))
         };
-        match capture::run_capture(Arc::clone(&stop), SAMPLE_INTERVAL, on_panel) {
+        match capture::run_capture(profile, Arc::clone(&stop), SAMPLE_INTERVAL, on_panel) {
             Ok(()) => {
                 if stop.load(Ordering::Relaxed) {
                     break;
@@ -246,8 +255,8 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
                 s.detector.reset();
                 s.set_state(State::Searching, "Game window closed — waiting for it to come back");
             }
-            Err(CaptureError::WindowNotFound) => {
-                lock(&session).set_state(State::Searching, "Game not found — is Genshin Impact running?");
+            Err(CaptureError::WindowNotFound(_)) => {
+                lock(&session).set_state(State::Searching, format!("Game not found — is {} running?", profile.name));
             }
             Err(e) => {
                 log::error!("{e}");
@@ -266,8 +275,3 @@ fn sleep_unless_stopped(stop: &AtomicBool, total: Duration) {
         std::thread::sleep(step);
     }
 }
-
-// Keep the type reachable for docs and downstream logging even though the
-// UI never constructs one.
-#[allow(dead_code)]
-fn _panel_text_is_public(_: PanelText) {}

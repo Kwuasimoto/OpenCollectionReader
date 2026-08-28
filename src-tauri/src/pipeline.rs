@@ -41,7 +41,7 @@ pub fn pipeline_start(
     };
     log::info!("starting pipeline, output {}", cfg.output.display());
     let emitter = app.clone();
-    let handle = pipeline::start(cfg, move |event: Event| {
+    let handle = pipeline::start(&ocr_core::GENSHIN, cfg, move |event: Event| {
         if let Err(e) = emitter.emit(EVENT, &event) {
             log::error!("emit failed: {e}");
         }

@@ -33,6 +33,19 @@ Cargo workspace:
 
 Pipeline: `capture → detect → ocr → parse → store`
 
+### Game profile
+
+`profile::GameProfile` is the composition root for one game: window title,
+supported size, panel rect, `Regions` (all geometry and colour anchors), the
+embedded model + charset, and a `parse` function. `games::genshin::GENSHIN`
+is the only profile in v1. Capture, detect, read, store, pipeline and the
+UI are written against the profile and never against a game. Engines are
+Cargo features (`crnn` default, `windows-ocr` optional) so unused engines
+are not compiled in.
+
+Deferred until a second game exists: a parser trait and a generic store
+(`Artifact` stays the GOOD shape).
+
 ### capture
 
 Finds the Genshin window by title and starts a Windows Graphics Capture
@@ -51,20 +64,28 @@ selected and the frame is skipped without OCR.
 
 ```rust
 trait TextRecognizer {
-    fn recognize(&self, region: &RgbaImage) -> Result<String, OcrError>;
+    fn recognize(&self, region: Region, crop: &RgbaImage) -> Result<String, OcrError>;
 }
 ```
 
-One implementation: `WindowsOcr` over `Windows.Media.Ocr`. It is called once
-per panel region, never on the whole panel: the spike showed whole-panel OCR
-silently drops short lines (`HP+4.1%`), while per-region OCR at 1× reads all
-11 regions correctly in ~60ms total.
+The engine is a **per-game line-reading model** (small CNN + CTC, trained
+on real captures of that game's font, run in-process by `tract-onnx`),
+chosen by the game profile and built by `ocr::build_recognizer`. It reads
+each region as one strip — no letter segmentation, no per-token heuristics.
+Preprocessing (`crnn::prepare`: grayscale, dark-on-light, 32px tall, padded
+to 512px) is shared with training via `examples/export_lines`, which emits
+already-preprocessed lines.
 
-Preprocessing per region, chosen by the spike:
+Retired engines, with the numbers that retired them (195-panel corpus):
 
-- Header regions (light text on orange/purple): raw pixels.
-- Body regions (dark text on cream): binarized, luma < 160 → black.
-- Every region gets a 24px white pad. No upscaling — 2×+ turns `%` into `0/0`.
+- `Windows.Media.Ocr`: 26/195 panels correct. Drops short tokens (`HP`,
+  `ATK`), mangles `%`. Kept behind the `windows-ocr` feature as the harness
+  baseline and the fallback until a game's model is trained.
+- Glyph-template atlas: never shipped; kerned pairs (`rm`) merge into one
+  blob and every fix is a heuristic.
+
+Body rows are read individually (2–4 substats, optional wrapped
+"(unactivated)" line, then the set name) and classified by the parser.
 
 ### parse
 
