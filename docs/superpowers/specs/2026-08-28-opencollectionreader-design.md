@@ -122,7 +122,13 @@ size `503×849`. Regions in panel coordinates `(x, y, w, h)`:
 | set        | 20 | 512 | 400 | 40 | body      |
 | equipped   | 80 | 795 | 400 | 44 | body      |
 
-Stars row is at y ≈ 245–270; lock icon at x ≈ 370–415, y ≈ 305–345.
+Stars row is at y ≈ 245–270 (counted along y = 258); lock box is
+`(370, 305, 45, 42)` — the padlock glyph is coral `(254,138,117)` when locked
+and covers ~23% of the box, grey when not; threshold 8%.
+
+Panel-present check: header anchors `(250, 20)` and `(250, 240)` must both be
+warm (5★ gradient runs `(187,104,50)` → `(114,88,83)`) or purple (4★), and the
+body anchor `(250, 300)` must be cream `(236,229,216)`.
 
 ## Data model (GOOD artifact)
 
@@ -208,6 +214,7 @@ Both unknowns resolved; see `crates/spike` (to be deleted once `core` lands).
 1. ~~Spike~~ — done.
 2. ~~Tauri shell + log file + log pane~~ — done (moved ahead of core so
    every later module lands with visible diagnostics).
-3. Core modules in pipeline order, with tests (1.5 days).
+3. ~~Core modules in pipeline order, with tests~~ — done; 34 unit tests +
+   1 OCR integration test; live run logs Storm Cage in 117ms.
 4. Wire the pipeline into the shell: status, counters, last-artifact card,
    controls (0.5 day).

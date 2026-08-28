@@ -1,0 +1,267 @@
+//! Wires `capture → detect → ocr → parse → store` on a background thread and
+//! reports through [`Event`]s. The only entry point a UI needs.
+
+use crate::capture::{self, CaptureError, PanelSink};
+use crate::detect::Detector;
+use crate::model::Artifact;
+use crate::ocr::{self, PanelText, WindowsOcr};
+use crate::parse;
+use crate::store::{Store, Upsert};
+use image::RgbaImage;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use thiserror::Error;
+
+/// Panel samples per second come from this; OCR only runs on change.
+pub const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
+const RETRY_DELAY: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// GOOD file to write after every accepted artifact.
+    pub output: PathBuf,
+    /// Existing GOOD file to merge into. Defaults to `output` if it exists.
+    pub input: Option<PathBuf>,
+    /// Where panels that failed to parse are saved for inspection.
+    pub rejects_dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Searching,
+    Watching,
+    Stopped,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum Event {
+    Status {
+        state: State,
+        detail: String,
+    },
+    ArtifactLogged {
+        name: String,
+        artifact: Artifact,
+        session_count: usize,
+        total_count: usize,
+    },
+    Duplicate {
+        name: String,
+        artifact: Artifact,
+    },
+    Rejected {
+        reason: String,
+        reject_path: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Error)]
+pub enum PipelineError {
+    #[error(transparent)]
+    Store(#[from] crate::store::StoreError),
+    #[error(transparent)]
+    Ocr(#[from] crate::ocr::OcrError),
+    #[error("pipeline thread failed to start")]
+    ThreadStart,
+}
+
+type Sink = Box<dyn Fn(Event) + Send + Sync>;
+
+pub struct Handle {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Handle {
+    /// Signals the pipeline to stop and waits for it (at most one sample
+    /// interval plus whatever OCR is in flight).
+    pub fn stop(mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Starts the pipeline. Returns once the store is loaded and the OCR engine
+/// is up, so those failures surface here rather than in the log alone.
+pub fn start(cfg: Config, sink: impl Fn(Event) + Send + Sync + 'static) -> Result<Handle, PipelineError> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (ready_tx, ready_rx) = mpsc::channel::<Result<(), PipelineError>>();
+    let thread_stop = Arc::clone(&stop);
+    let thread = std::thread::Builder::new()
+        .name("ocr-pipeline".into())
+        .spawn(move || {
+            // WinRT objects are created on the thread that uses them.
+            let init = || -> Result<Session, PipelineError> {
+                let store = Store::load(cfg.input.as_deref().unwrap_or(&cfg.output))?;
+                log::info!("store has {} artifacts", store.len());
+                let ocr = WindowsOcr::new()?;
+                Ok(Session {
+                    cfg,
+                    store,
+                    ocr,
+                    detector: Detector::new(),
+                    session_count: 0,
+                    state: State::Searching,
+                    sink: Box::new(sink),
+                })
+            };
+            match init() {
+                Ok(session) => {
+                    let _ = ready_tx.send(Ok(()));
+                    run(session, thread_stop);
+                }
+                Err(e) => {
+                    let _ = ready_tx.send(Err(e));
+                }
+            }
+        })
+        .map_err(|_| PipelineError::ThreadStart)?;
+    ready_rx.recv().map_err(|_| PipelineError::ThreadStart)??;
+    Ok(Handle { stop, thread: Some(thread) })
+}
+
+struct Session {
+    cfg: Config,
+    store: Store,
+    ocr: WindowsOcr,
+    detector: Detector,
+    session_count: usize,
+    state: State,
+    sink: Sink,
+}
+
+impl Session {
+    fn set_state(&mut self, state: State, detail: impl Into<String>) {
+        let detail = detail.into();
+        if self.state != state {
+            log::info!("{state:?}: {detail}");
+        }
+        self.state = state;
+        (self.sink)(Event::Status { state, detail });
+    }
+
+    fn on_panel(&mut self, sample: RgbaImage) {
+        if self.state != State::Watching {
+            self.set_state(State::Watching, "Watching Genshin Impact (1920x1080)");
+        }
+        let Some(panel) = self.detector.observe(&sample) else {
+            return;
+        };
+        let started = Instant::now();
+        let text = match ocr::read_panel(&self.ocr, &panel) {
+            Ok(text) => text,
+            Err(e) => return self.reject(format!("ocr: {e}"), &panel),
+        };
+        log::debug!("panel text: {text:?}");
+        let artifact = match parse::parse(&text, &panel) {
+            Ok(artifact) => artifact,
+            Err(e) => return self.reject(format!("{e} — text: {text:?}"), &panel),
+        };
+        match self.store.upsert(artifact.clone()) {
+            Upsert::Inserted => {
+                if let Err(e) = self.store.save(&self.cfg.output) {
+                    log::error!("save failed: {e}");
+                    (self.sink)(Event::Rejected { reason: format!("save failed: {e}"), reject_path: None });
+                    return;
+                }
+                self.session_count += 1;
+                log::info!(
+                    "logged {} {} {} +{} [{} total] in {}ms",
+                    text.name,
+                    artifact.slot_key,
+                    artifact.main_stat_key,
+                    artifact.level,
+                    self.store.len(),
+                    started.elapsed().as_millis()
+                );
+                (self.sink)(Event::ArtifactLogged {
+                    name: text.name,
+                    artifact,
+                    session_count: self.session_count,
+                    total_count: self.store.len(),
+                });
+            }
+            Upsert::Duplicate => {
+                log::info!("duplicate {} {} (already in file)", text.name, artifact.slot_key);
+                (self.sink)(Event::Duplicate { name: text.name, artifact });
+            }
+        }
+    }
+
+    fn reject(&mut self, reason: String, panel: &RgbaImage) {
+        let reject_path = save_reject(&self.cfg.rejects_dir, panel);
+        log::warn!("rejected: {reason}");
+        (self.sink)(Event::Rejected { reason, reject_path });
+    }
+}
+
+fn save_reject(dir: &Path, panel: &RgbaImage) -> Option<PathBuf> {
+    let millis = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis();
+    let path = dir.join(format!("{millis}.png"));
+    if let Err(e) = std::fs::create_dir_all(dir).and_then(|()| panel.save(&path).map_err(std::io::Error::other)) {
+        log::error!("could not save reject to {}: {e}", path.display());
+        return None;
+    }
+    Some(path)
+}
+
+fn lock(s: &Mutex<Session>) -> MutexGuard<'_, Session> {
+    s.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn run(session: Session, stop: Arc<AtomicBool>) {
+    let session = Arc::new(Mutex::new(session));
+
+    while !stop.load(Ordering::Relaxed) {
+        let on_panel: PanelSink = {
+            let session = Arc::clone(&session);
+            Box::new(move |panel| lock(&session).on_panel(panel))
+        };
+        match capture::run_capture(Arc::clone(&stop), SAMPLE_INTERVAL, on_panel) {
+            Ok(()) => {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                let mut s = lock(&session);
+                s.detector.reset();
+                s.set_state(State::Searching, "Game window closed — waiting for it to come back");
+            }
+            Err(CaptureError::WindowNotFound) => {
+                lock(&session).set_state(State::Searching, "Game not found — is Genshin Impact running?");
+            }
+            Err(e) => {
+                log::error!("{e}");
+                lock(&session).set_state(State::Searching, e.to_string());
+            }
+        }
+        sleep_unless_stopped(&stop, RETRY_DELAY);
+    }
+    lock(&session).set_state(State::Stopped, "Stopped");
+}
+
+fn sleep_unless_stopped(stop: &AtomicBool, total: Duration) {
+    let step = Duration::from_millis(100);
+    let deadline = Instant::now() + total;
+    while Instant::now() < deadline && !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(step);
+    }
+}
+
+// Keep the type reachable for docs and downstream logging even though the
+// UI never constructs one.
+#[allow(dead_code)]
+fn _panel_text_is_public(_: PanelText) {}
