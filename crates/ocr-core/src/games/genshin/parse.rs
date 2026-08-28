@@ -21,7 +21,7 @@ pub fn parse(regions: &Regions, text: &PanelText, panel: &RgbaImage) -> Result<A
     if !text.equipped.is_empty() {
         confident("equipped", c.equipped)?;
     }
-    let slot_key = vocab::snap_slot(&text.slot).ok_or_else(|| unknown("slot", &text.slot))?;
+    let slot_key = vocab::snap_slot(&text.slot).ok_or_else(|| ParseError::NotAnArtifact(text.slot.clone()))?;
     let (main_shown, main_percent) = parse_value("main stat value", &text.main_value)?;
     let main_stat_key = stat_key("main stat", &text.main_label, main_percent)?;
     let level = parse_level(&text.level)?;

@@ -26,6 +26,10 @@ pub enum ParseError {
     MainStatMismatch { key: String, rarity: u8, level: u8, shown: f64, expected: f64 },
     #[error("not confident enough in {region} (confidence {confidence:.2})")]
     LowConfidence { region: String, confidence: f32 },
+    /// The panel is some other item (weapon, gadget, a map card…): the slot
+    /// line is not an artifact slot. Not an error worth a reject file.
+    #[error("not an artifact panel (slot line reads {0:?})")]
+    NotAnArtifact(String),
 }
 
 /// Turns the recognized panel text (plus the pixels, for stars and the

@@ -183,6 +183,12 @@ impl Session {
         log::debug!("panel text: {text:?}");
         let artifact = match (self.profile.parse)(&self.profile.regions, &text, &panel) {
             Ok(artifact) => artifact,
+            Err(e @ crate::profile::ParseError::NotAnArtifact(_)) => {
+                // Weapons, gadgets and other cards share the panel layout;
+                // clicking them is normal, not a failure.
+                log::debug!("skipped: {e}");
+                return;
+            }
             Err(e) => return self.reject(format!("{e} — text: {text:?}"), &panel),
         };
         match self.store.upsert(artifact.clone()) {
