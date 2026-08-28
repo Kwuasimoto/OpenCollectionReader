@@ -206,5 +206,8 @@ Both unknowns resolved; see `crates/spike` (to be deleted once `core` lands).
 ## Plan of work
 
 1. ~~Spike~~ — done.
-2. Core modules in pipeline order, with tests (1.5 days).
-3. Tauri shell + React UI (1 day).
+2. ~~Tauri shell + log file + log pane~~ — done (moved ahead of core so
+   every later module lands with visible diagnostics).
+3. Core modules in pipeline order, with tests (1.5 days).
+4. Wire the pipeline into the shell: status, counters, last-artifact card,
+   controls (0.5 day).

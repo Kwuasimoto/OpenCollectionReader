@@ -5,3 +5,5 @@ rejects/
 logs/
 *.log
 spike-*.png
+src-tauri/gen/schemas/
+*.local

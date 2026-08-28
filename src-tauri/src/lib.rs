@@ -1,0 +1,37 @@
+mod logs;
+
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .level_for("opencollectionreader_lib", log::LevelFilter::Debug)
+                .timezone_strategy(TimezoneStrategy::UseLocal)
+                .max_file_size(5_000_000)
+                .rotation_strategy(RotationStrategy::KeepOne)
+                // `.targets()` replaces the plugin's defaults; `.target()` would
+                // append to them and log every line twice.
+                .targets([
+                    Target::new(TargetKind::Stdout),
+                    Target::new(TargetKind::LogDir {
+                        file_name: Some(logs::FILE_STEM.into()),
+                    }),
+                ])
+                .build(),
+        )
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            logs::log_tail,
+            logs::log_path,
+            logs::log_test
+        ])
+        .setup(|_app| {
+            log::info!("OpenCollectionReader started");
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
