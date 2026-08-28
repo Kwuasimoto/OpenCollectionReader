@@ -121,9 +121,11 @@ it exactly like the Bag panel. Regions below are in screen coordinates.
   mean brightness of the annulus r=30–40 is 0.72–0.75 vs 0.21–0.30 locked
   (hue-independent, so every element works). Count = constellation.
 - **Talents**: `Lv. N` at (1600,168,100,28) auto, (1600,259,100,28) skill,
-  (1600,351,100,28) burst; names sit above each (cream, ~y-30). The colour
-  of a constellation-boosted level is still unmeasured — needs a Talents
-  screenshot of a C3+ character.
+  (1600,351,100,28) burst; names sit above each (cream, ~y-30). The screen shows the
+  *boosted* level when C3/C5 raised it, in cyan (mean (63, 227, 227), hue 180°)
+  instead of white (`fixtures/screens/character-talents-c6.png`: Xinyan C6,
+  base 1/1/1 shown as 1 / 4 / 4). Rule: count cyan text pixels in the level
+  region (R<120, G>150, B>150); any → subtract 3. No per-character table.
 
 ## Design direction
 
