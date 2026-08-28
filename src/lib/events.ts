@@ -9,7 +9,7 @@ export type Artifact = {
   mainStatKey: string;
   location: string;
   lock: boolean;
-  substats: { key: string; value: number }[];
+  substats: { key: string; value: number; unactivated?: boolean }[];
 };
 
 export type PipelineState = "searching" | "watching" | "stopped";

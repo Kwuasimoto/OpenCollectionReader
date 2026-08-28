@@ -39,7 +39,7 @@ pub const MIN_CONFIDENCE: f32 = 0.5;
 
 /// Per-region confidence, parallel to the fields of [`PanelText`]: the
 /// lowest per-character probability the engine reported for that region.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Confidence {
     pub name: f32,
     pub slot: f32,
@@ -83,7 +83,8 @@ pub fn build_recognizer(profile: &GameProfile) -> Result<Box<dyn TextRecognizer 
 }
 
 /// Raw strings from each panel region, trimmed, before any parsing.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PanelText {
     pub name: String,
     pub slot: String,

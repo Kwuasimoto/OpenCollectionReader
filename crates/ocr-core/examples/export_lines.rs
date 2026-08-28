@@ -99,6 +99,9 @@ fn main() {
     let mut skipped: Vec<String> = Vec::new();
     for raw in labels.lines().filter(|l| !l.trim().is_empty()) {
         let row: Value = serde_json::from_str(raw).unwrap();
+        if row["negative"].as_bool().unwrap_or(false) || row["artifact"].is_null() {
+            continue;
+        }
         let id = row["id"].as_str().unwrap().to_string();
         let panel = image::open(format!("fixtures/samples/{id}.png")).unwrap().to_rgba8();
         match export_sample(&id, &row, &panel, &mut lines) {

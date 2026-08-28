@@ -1,5 +1,6 @@
 mod logs;
 mod pipeline;
+mod review;
 
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
@@ -27,6 +28,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(pipeline::PipelineState::default())
+        .manage(review::ReviewState::default())
         .invoke_handler(tauri::generate_handler![
             logs::log_tail,
             logs::log_path,
@@ -37,6 +39,10 @@ pub fn run() {
             pipeline::default_output_path,
             pipeline::rejects_dir,
             pipeline::samples_dir,
+            review::samples_list,
+            review::sample_draft,
+            review::sample_label_save,
+            review::review_vocab,
         ])
         .setup(|_app| {
             log::info!("OpenCollectionReader started");

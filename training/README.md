@@ -6,8 +6,20 @@ exported ONNX file in-process with `tract`.
 
 ## Data
 
-Label panels with `scripts/merge-labels.py`, then export training lines
-(already preprocessed exactly as the recognizer does it):
+Collect panels in the app: tick **Record panels for training** on the Scan
+tab, press Start and click through your artifacts. Then label them on the
+**Review** tab — the current model pre-fills every field, you correct and
+press *Save & next* (or *Not an artifact* for weapons, gadgets, map cards).
+Labels go to `labels.jsonl` next to the recorded PNGs. Move the reviewed
+set into the corpus:
+
+```
+python scripts/adopt-samples.py
+```
+
+(`scripts/merge-labels.py` is the older, hand-written label path.) Then
+export training lines, already preprocessed exactly as the recognizer does
+it:
 
 ```
 cargo run -p ocr-core --example export_lines

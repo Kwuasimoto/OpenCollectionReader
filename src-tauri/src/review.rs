@@ -1,0 +1,162 @@
+//! Labeling support for the Review tab: list recorded panels, draft a label
+//! with the current model, save corrections. Labels go to `labels.jsonl`
+//! next to the samples, in the same shape as `fixtures/samples/labels.jsonl`
+//! so `scripts/adopt-samples.py` can move them into the training corpus.
+
+use base64::Engine;
+use ocr_core::model::Artifact;
+use ocr_core::ocr::{PanelText, TextRecognizer, build_recognizer, read_panel};
+use ocr_core::{GENSHIN, parse, vocab};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use tauri::{AppHandle, Manager, State};
+
+#[derive(Default)]
+pub struct ReviewState(Mutex<Option<Box<dyn TextRecognizer + Send>>>);
+
+fn recognizer<'a>(state: &'a ReviewState) -> Result<MutexGuard<'a, Option<Box<dyn TextRecognizer + Send>>>, String> {
+    let mut slot = state.0.lock().unwrap_or_else(|p| p.into_inner());
+    if slot.is_none() {
+        *slot = Some(build_recognizer(&GENSHIN).map_err(|e| e.to_string())?);
+    }
+    Ok(slot)
+}
+
+fn samples_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("samples");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+/// One line of `labels.jsonl`. `negative` marks a panel that is not an
+/// artifact (weapon, gadget, map card); those carry no artifact.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Label {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub main_value: String,
+    #[serde(default)]
+    pub artifact: Option<Artifact>,
+    #[serde(default)]
+    pub negative: bool,
+}
+
+fn read_labels(dir: &Path) -> Vec<Label> {
+    std::fs::read_to_string(dir.join("labels.jsonl"))
+        .map(|text| text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
+        .unwrap_or_default()
+}
+
+fn write_labels(dir: &Path, labels: &[Label]) -> Result<(), String> {
+    let mut out = String::new();
+    for l in labels {
+        out.push_str(&serde_json::to_string(l).map_err(|e| e.to_string())?);
+        out.push('\n');
+    }
+    std::fs::write(dir.join("labels.jsonl"), out).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleSummary {
+    pub id: String,
+    pub labeled: bool,
+    pub negative: bool,
+}
+
+#[tauri::command]
+pub fn samples_list(app: AppHandle) -> Result<Vec<SampleSummary>, String> {
+    let dir = samples_dir(&app)?;
+    let labels = read_labels(&dir);
+    let mut ids: Vec<String> = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "png"))
+        .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
+        .collect();
+    ids.sort();
+    Ok(ids
+        .into_iter()
+        .map(|id| {
+            let label = labels.iter().find(|l| l.id == id);
+            SampleSummary { labeled: label.is_some(), negative: label.is_some_and(|l| l.negative), id }
+        })
+        .collect())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleDraft {
+    pub id: String,
+    /// `data:image/png;base64,...` so the webview needs no file access.
+    pub image: String,
+    /// What the model read, region by region.
+    pub text: PanelText,
+    /// The parser's result on that text, or why it refused.
+    pub artifact: Option<Artifact>,
+    pub error: Option<String>,
+    /// An existing label, if this panel was reviewed before.
+    pub label: Option<Label>,
+}
+
+#[tauri::command]
+pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -> Result<SampleDraft, String> {
+    let dir = samples_dir(&app)?;
+    let path = dir.join(format!("{id}.png"));
+    let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let panel = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
+    let guard = recognizer(&state)?;
+    let rec = guard.as_ref().expect("recognizer built above");
+    let text = read_panel(rec.as_ref(), &GENSHIN, &panel).map_err(|e| e.to_string())?;
+    let (artifact, error) = match parse::parse(&GENSHIN.regions, &text, &panel) {
+        Ok(a) => (Some(a), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let label = read_labels(&dir).into_iter().find(|l| l.id == id);
+    Ok(SampleDraft {
+        id,
+        image: format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)),
+        text,
+        artifact,
+        error,
+        label,
+    })
+}
+
+#[tauri::command]
+pub fn sample_label_save(app: AppHandle, label: Label) -> Result<usize, String> {
+    let dir = samples_dir(&app)?;
+    let mut labels = read_labels(&dir);
+    match labels.iter_mut().find(|l| l.id == label.id) {
+        Some(existing) => *existing = label,
+        None => labels.push(label),
+    }
+    labels.sort_by(|a, b| a.id.cmp(&b.id));
+    write_labels(&dir, &labels)?;
+    Ok(labels.len())
+}
+
+#[derive(Debug, Serialize)]
+pub struct Vocab {
+    pub sets: Vec<&'static str>,
+    pub characters: Vec<&'static str>,
+    pub slots: Vec<(&'static str, &'static str)>,
+    pub stats: Vec<(&'static str, &'static str)>,
+}
+
+/// The closed vocabulary the parser snaps to, so the review form can only
+/// produce keys the training pipeline accepts.
+#[tauri::command]
+pub fn review_vocab() -> Vocab {
+    Vocab {
+        sets: vocab::SET_KEYS.to_vec(),
+        characters: vocab::CHARACTER_KEYS.to_vec(),
+        slots: vocab::SLOTS.to_vec(),
+        stats: vocab::STATS.to_vec(),
+    }
+}

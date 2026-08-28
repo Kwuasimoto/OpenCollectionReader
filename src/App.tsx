@@ -4,6 +4,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArtifactCard } from "./ArtifactCard";
 import { LogPane } from "./LogPane";
+import { Review } from "./Review";
 import {
   defaultOutputPath,
   logPath,
@@ -19,6 +20,7 @@ import { onPipelineEvent, type Artifact, type PipelineState } from "./lib/events
 const OUTPUT_KEY = "outputPath";
 const RECORD_KEY = "recordSamples";
 
+type Tab = "scan" | "review" | "log";
 type Status = { state: PipelineState; detail: string };
 type Last = { name: string; artifact: Artifact; note?: string };
 
@@ -28,17 +30,17 @@ const DOT: Record<PipelineState, string> = {
   stopped: "bg-neutral-500",
 };
 
-function readStoredPath(): string | null {
+function readStored(key: string): string | null {
   try {
-    return localStorage.getItem(OUTPUT_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function storePath(path: string) {
+function store(key: string, value: string) {
   try {
-    localStorage.setItem(OUTPUT_KEY, path);
+    localStorage.setItem(key, value);
   } catch {
     /* per-viewer convenience only */
   }
@@ -47,6 +49,7 @@ function storePath(path: string) {
 const button = "rounded border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800 disabled:opacity-40";
 
 export default function App() {
+  const [tab, setTab] = useState<Tab>("scan");
   const [outputPath, setOutputPath] = useState("");
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState<Status>({ state: "stopped", detail: "Idle" });
@@ -56,17 +59,11 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [logFile, setLogFile] = useState("");
   const [onTop, setOnTop] = useState(false);
-  const [recordSamples, setRecordSamples] = useState(() => {
-    try {
-      return localStorage.getItem(RECORD_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [recordSamples, setRecordSamples] = useState(() => readStored(RECORD_KEY) === "1");
   const [samples, setSamples] = useState(0);
 
   useEffect(() => {
-    const stored = readStoredPath();
+    const stored = readStored(OUTPUT_KEY);
     if (stored) setOutputPath(stored);
     else void defaultOutputPath().then((r) => r.success && setOutputPath(r.data));
     void logPath().then((r) => setLogFile(r.success ? r.data : ""));
@@ -106,7 +103,7 @@ export default function App() {
       });
       if (chosen) {
         setOutputPath(chosen);
-        storePath(chosen);
+        store(OUTPUT_KEY, chosen);
       }
     } catch (e) {
       setError(String(e));
@@ -118,7 +115,7 @@ export default function App() {
     setLastRejected(null);
     const r = await pipelineStart(outputPath, recordSamples);
     if (!r.success) return setError(r.error);
-    storePath(outputPath);
+    store(OUTPUT_KEY, outputPath);
     setRunning(true);
     setCounts({ session: 0, total: r.data });
     setStatus({ state: "searching", detail: "Looking for Genshin Impact…" });
@@ -130,14 +127,8 @@ export default function App() {
     setRunning(false);
   };
 
-  const openRejects = async () => {
-    const r = await rejectsDir();
-    if (r.success) void revealItemInDir(r.data);
-    else setError(r.error);
-  };
-
-  const openSamples = async () => {
-    const r = await samplesDir();
+  const reveal = async (dir: () => Promise<{ success: true; data: string } | { success: false; error: string }>) => {
+    const r = await dir();
     if (r.success) void revealItemInDir(r.data);
     else setError(r.error);
   };
@@ -145,11 +136,7 @@ export default function App() {
   const toggleRecord = () => {
     const next = !recordSamples;
     setRecordSamples(next);
-    try {
-      localStorage.setItem(RECORD_KEY, next ? "1" : "0");
-    } catch {
-      /* per-viewer convenience only */
-    }
+    store(RECORD_KEY, next ? "1" : "0");
   };
 
   const toggleOnTop = async () => {
@@ -157,6 +144,15 @@ export default function App() {
     await getCurrentWindow().setAlwaysOnTop(next);
     setOnTop(next);
   };
+
+  const tabButton = (t: Tab, label: string) => (
+    <button
+      onClick={() => setTab(t)}
+      className={`rounded px-3 py-1 text-sm ${tab === t ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-neutral-200"}`}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
@@ -168,85 +164,101 @@ export default function App() {
             <span className="truncate">{status.detail}</span>
           </p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <button onClick={() => void toggleOnTop()} className={button} title="Keep this window above the game">
-            {onTop ? "On top ✓" : "On top"}
-          </button>
-          <button onClick={() => void logTest()} className={button}>
-            Log test
-          </button>
-          <button onClick={() => logFile && void revealItemInDir(logFile)} className={button}>
-            Log folder
-          </button>
-          <button onClick={() => void openRejects()} className={button}>
-            Rejects folder
-          </button>
-          <button onClick={() => void openSamples()} className={button} title="Panels recorded for training">
-            Samples folder
-          </button>
-        </div>
+        <nav className="flex gap-1 rounded border border-neutral-800 p-1">
+          {tabButton("scan", "Scan")}
+          {tabButton("review", "Review")}
+          {tabButton("log", "Log")}
+        </nav>
+        <button onClick={() => void toggleOnTop()} className={button} title="Keep this window above the game">
+          {onTop ? "On top ✓" : "On top"}
+        </button>
       </header>
 
-      <section className="flex items-center gap-2">
-        <input
-          value={outputPath}
-          onChange={(e) => setOutputPath(e.target.value)}
-          disabled={running}
-          spellCheck={false}
-          className="min-w-0 flex-1 rounded border border-neutral-800 bg-black/40 px-2 py-1 font-mono text-xs disabled:opacity-60"
-          placeholder="Output GOOD file"
-        />
-        <button onClick={() => void choosePath()} disabled={running} className={button}>
-          Browse…
-        </button>
-        {running ? (
-          <button onClick={() => void stop()} className={`${button} border-red-900 text-red-300`}>
-            Stop
-          </button>
-        ) : (
-          <button
-            onClick={() => void start()}
-            disabled={!outputPath}
-            className={`${button} border-emerald-900 text-emerald-300`}
-          >
-            Start
-          </button>
-        )}
-      </section>
+      {tab === "scan" && (
+        <>
+          <section className="flex items-center gap-2">
+            <input
+              value={outputPath}
+              onChange={(e) => setOutputPath(e.target.value)}
+              disabled={running}
+              spellCheck={false}
+              className="min-w-0 flex-1 rounded border border-neutral-800 bg-black/40 px-2 py-1 font-mono text-xs disabled:opacity-60"
+              placeholder="Output GOOD file"
+            />
+            <button onClick={() => void choosePath()} disabled={running} className={button}>
+              Browse…
+            </button>
+            {running ? (
+              <button onClick={() => void stop()} className={`${button} border-red-900 text-red-300`}>
+                Stop
+              </button>
+            ) : (
+              <button onClick={() => void start()} disabled={!outputPath} className={`${button} border-emerald-900 text-emerald-300`}>
+                Start
+              </button>
+            )}
+          </section>
 
-      <section className="flex items-center gap-6 text-sm">
-        <span>
-          This session: <span className="font-semibold">{counts.session}</span>
-        </span>
-        <span>
-          In file: <span className="font-semibold">{counts.total}</span>
-        </span>
-        <label className="flex items-center gap-2 text-neutral-300" title="Save every panel seen to the samples folder, for training a model">
-          <input type="checkbox" checked={recordSamples} onChange={toggleRecord} disabled={running} />
-          Record panels for training
-          {samples > 0 && <span className="text-neutral-500">({samples} saved)</span>}
-        </label>
-        {error && <span className="truncate text-red-400">{error}</span>}
-        {!error && lastRejected && <span className="truncate text-amber-300">Last rejected: {lastRejected}</span>}
-      </section>
+          <section className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+            <span>
+              This session: <span className="font-semibold">{counts.session}</span>
+            </span>
+            <span>
+              In file: <span className="font-semibold">{counts.total}</span>
+            </span>
+            <label className="flex items-center gap-2 text-neutral-300" title="Save every panel seen to the samples folder, for training a model">
+              <input type="checkbox" checked={recordSamples} onChange={toggleRecord} disabled={running} />
+              Record panels for training
+              {samples > 0 && <span className="text-neutral-500">({samples} saved)</span>}
+            </label>
+            <span className="ml-auto flex gap-2">
+              <button onClick={() => void reveal(rejectsDir)} className={button}>
+                Rejects folder
+              </button>
+              <button onClick={() => void reveal(samplesDir)} className={button}>
+                Samples folder
+              </button>
+            </span>
+            {error && <span className="w-full truncate text-red-400">{error}</span>}
+            {!error && lastRejected && <span className="w-full truncate text-amber-300">Last rejected: {lastRejected}</span>}
+          </section>
 
-      <section>
-        {last ? (
-          <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
-        ) : (
-          <div className="rounded border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
-            No artifacts yet. Open Bag → Artifacts in game, press Start, then click through your pieces.
-          </div>
-        )}
-      </section>
+          <section>
+            {last ? (
+              <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
+            ) : (
+              <div className="rounded border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
+                No artifacts yet. Open Bag → Artifacts in game, press Start, then click through your pieces.
+              </div>
+            )}
+          </section>
 
-      <section className="min-h-0 flex-1">
-        <LogPane />
-      </section>
+          <section className="min-h-0 flex-1">
+            <LogPane />
+          </section>
+        </>
+      )}
 
-      <footer className="truncate text-[11px] text-neutral-600" title={logFile}>
-        {logFile}
-      </footer>
+      {tab === "review" && <Review />}
+
+      {tab === "log" && (
+        <>
+          <section className="flex items-center gap-2">
+            <button onClick={() => void logTest()} className={button}>
+              Log test
+            </button>
+            <button onClick={() => logFile && void revealItemInDir(logFile)} className={button}>
+              Log folder
+            </button>
+            <span className="truncate text-[11px] text-neutral-600" title={logFile}>
+              {logFile}
+            </span>
+          </section>
+          <section className="min-h-0 flex-1">
+            <LogPane />
+          </section>
+        </>
+      )}
     </div>
   );
 }

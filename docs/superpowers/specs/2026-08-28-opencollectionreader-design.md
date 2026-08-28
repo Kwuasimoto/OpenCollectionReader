@@ -181,15 +181,32 @@ body anchor `(250, 300)` must be cream `(236,229,216)`.
 - `parse-rejected` — `{ reason, rejectPath }`
 - Log lines via `tauri-plugin-log` with Webview and file targets.
 
-## GUI (one window)
+## GUI (one window, three tabs)
+
+**Scan** (default):
 
 1. Status line: `Watching Genshin Impact (1920×1080)` / `Game not found — retrying`.
 2. Counters: logged this session / total in file.
 3. Last artifact card: name, slot, main stat, substats, equipped-to.
 4. Log pane: live tail of the log file, warn/error highlighted.
-5. Controls: output file picker, Start/Stop, Open rejects folder.
+5. Controls: output file picker, Start/Stop, "Record panels for training"
+   checkbox (saves every detected panel as `<app data>/samples/NNN.png`),
+   Open rejects / samples folder.
 
-Always-on-top is a toggle.
+**Review**: labels recorded panels for training a model, so users can build
+a corpus for their own font/language without hand-writing JSON. Pages
+through the samples folder; for each panel the current model reads the
+image and the parser's result pre-fills an editable form (name, set, slot,
+main stat + shown value, level, rarity, equipped-on, lock, up to four
+substats with an unactivated flag). *Save & next* writes the label to
+`labels.jsonl` next to the samples (same schema as
+`fixtures/samples/labels.jsonl`) and advances to the next unlabeled panel;
+*Not an artifact* records a negative. `scripts/adopt-samples.py` moves a
+reviewed set into `fixtures/samples` / `fixtures/negatives`.
+
+**Log**: the log pane full-height, with "Log test" and "Log folder".
+
+Always-on-top is a toggle in the header.
 
 ## Error handling
 
