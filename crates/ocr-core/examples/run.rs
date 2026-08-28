@@ -32,7 +32,10 @@ fn main() {
 
     let cfg = Config { output, input: None, rejects_dir: PathBuf::from("rejects") };
     let handle = match start(cfg, |event: Event| println!("EVENT {}", serde_json::to_string(&event).unwrap())) {
-        Ok(handle) => handle,
+        Ok(handle) => {
+            println!("store already holds {} artifacts", handle.initial_count());
+            handle
+        }
         Err(e) => {
             eprintln!("start failed: {e}");
             std::process::exit(1);

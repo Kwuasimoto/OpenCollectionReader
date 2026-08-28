@@ -76,9 +76,15 @@ type Sink = Box<dyn Fn(Event) + Send + Sync>;
 pub struct Handle {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    initial_count: usize,
 }
 
 impl Handle {
+    /// Artifacts already in the store when the pipeline started.
+    pub fn initial_count(&self) -> usize {
+        self.initial_count
+    }
+
     /// Signals the pipeline to stop and waits for it (at most one sample
     /// interval plus whatever OCR is in flight).
     pub fn stop(mut self) {
@@ -99,7 +105,7 @@ impl Drop for Handle {
 /// is up, so those failures surface here rather than in the log alone.
 pub fn start(cfg: Config, sink: impl Fn(Event) + Send + Sync + 'static) -> Result<Handle, PipelineError> {
     let stop = Arc::new(AtomicBool::new(false));
-    let (ready_tx, ready_rx) = mpsc::channel::<Result<(), PipelineError>>();
+    let (ready_tx, ready_rx) = mpsc::channel::<Result<usize, PipelineError>>();
     let thread_stop = Arc::clone(&stop);
     let thread = std::thread::Builder::new()
         .name("ocr-pipeline".into())
@@ -121,7 +127,7 @@ pub fn start(cfg: Config, sink: impl Fn(Event) + Send + Sync + 'static) -> Resul
             };
             match init() {
                 Ok(session) => {
-                    let _ = ready_tx.send(Ok(()));
+                    let _ = ready_tx.send(Ok(session.store.len()));
                     run(session, thread_stop);
                 }
                 Err(e) => {
@@ -130,8 +136,8 @@ pub fn start(cfg: Config, sink: impl Fn(Event) + Send + Sync + 'static) -> Resul
             }
         })
         .map_err(|_| PipelineError::ThreadStart)?;
-    ready_rx.recv().map_err(|_| PipelineError::ThreadStart)??;
-    Ok(Handle { stop, thread: Some(thread) })
+    let initial_count = ready_rx.recv().map_err(|_| PipelineError::ThreadStart)??;
+    Ok(Handle { stop, thread: Some(thread), initial_count })
 }
 
 struct Session {

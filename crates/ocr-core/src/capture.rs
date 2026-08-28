@@ -20,6 +20,7 @@ use windows_capture::{
 
 pub const WINDOW_TITLE: &str = "Genshin Impact";
 const SUPPORTED: (i32, i32) = (1920, 1080);
+const STOP_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
@@ -100,6 +101,10 @@ impl GraphicsCaptureApiHandler for Handler {
 
 /// Blocks until `stop` is set or the game window closes. Every sample of the
 /// panel region (at most one per `interval`) goes to `on_panel`.
+///
+/// The capture runs on its own thread and is halted through
+/// `CaptureControl::stop`, so a stop request takes effect within one poll
+/// even if the game has stopped delivering frames.
 pub fn run_capture(
     stop: Arc<AtomicBool>,
     interval: Duration,
@@ -120,7 +125,17 @@ pub fn run_capture(
         MinimumUpdateIntervalSettings::Custom(interval),
         DirtyRegionSettings::Default,
         ColorFormat::Rgba8,
-        Flags { stop, on_panel },
+        Flags { stop: Arc::clone(&stop), on_panel },
     );
-    Handler::start(settings).map_err(|e| CaptureError::Failed(format!("{e:?}")))
+    let control = Handler::start_free_threaded(settings)
+        .map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
+    while !stop.load(Ordering::Relaxed) && !control.is_finished() {
+        std::thread::sleep(STOP_POLL);
+    }
+    if control.is_finished() {
+        // Window closed (or the capture thread failed); surface which.
+        control.wait().map_err(|e| CaptureError::Failed(format!("{e:?}")))
+    } else {
+        control.stop().map_err(|e| CaptureError::Failed(format!("{e:?}")))
+    }
 }
