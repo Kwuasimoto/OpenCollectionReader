@@ -32,8 +32,8 @@ type ArtifactForm = {
 type WeaponForm = {
   name: string;
   key: string;
-  level: string;
-  ascension: string;
+  /** As the badge shows it: `60/60`. Level and ascension derive from it. */
+  levelShown: string;
   refinement: string;
   location: string;
   lock: boolean;
@@ -67,8 +67,7 @@ function emptyWeaponForm(): WeaponForm {
   return {
     name: "",
     key: "",
-    level: "1",
-    ascension: "0",
+    levelShown: "",
     refinement: "1",
     location: "",
     lock: false,
@@ -107,23 +106,25 @@ function weaponFormFrom(draft: SampleDraft, label: Label | null): WeaponForm {
   f.secondaryValue = label?.secondaryValue ?? t?.secondaryValue ?? "";
   if (w) {
     f.key = w.key;
-    f.level = String(w.level);
-    f.ascension = String(w.ascension);
     f.refinement = String(w.refinement);
     f.location = w.location;
     f.lock = w.lock;
-  } else if (t) {
-    // Parser refused: still salvage the numbers the model read.
-    const m = t.level.match(/(\d+)\s*\/\s*(\d+)/);
-    if (m) {
-      f.level = m[1];
-      const asc = LEVEL_CAPS.indexOf(Number(m[2]));
-      if (asc >= 0) f.ascension = String(asc);
-    }
-    const r = t.refinement.match(/(\d)\s*$/);
-    if (r) f.refinement = r[1];
   }
+  // The badge is the one line the model may still garble; show what it
+  // read only when it looks like `level/cap`, else leave it for the reviewer.
+  const shown = (label?.weapon ?? draft.weapon) ? `${w!.level}/${LEVEL_CAPS[w!.ascension]}` : (t?.level.match(/(\d+)\s*\/\s*(\d+)/)?.slice(1, 3).join("/") ?? "");
+  f.levelShown = shown;
   return f;
+}
+
+/** `60/60` → { level, ascension } or null when it is not a valid badge. */
+function parseLevelShown(s: string): { level: number; ascension: number } | null {
+  const m = s.match(/^\s*(\d+)\s*\/\s*(\d+)\s*$/);
+  if (!m) return null;
+  const level = Number(m[1]);
+  const ascension = LEVEL_CAPS.indexOf(Number(m[2]));
+  if (ascension < 0 || level < 1 || level > Number(m[2])) return null;
+  return { level, ascension };
 }
 
 /** Best effort from a draft the artifact parser refused: raw text where it exists. */
@@ -167,8 +168,8 @@ function weaponLabel(id: string, f: WeaponForm): Label {
     artifact: null,
     weapon: {
       key: f.key,
-      level: Number(f.level),
-      ascension: Number(f.ascension),
+      level: parseLevelShown(f.levelShown)?.level ?? 0,
+      ascension: parseLevelShown(f.levelShown)?.ascension ?? 0,
       refinement: Number(f.refinement),
       location: f.location,
       lock: f.lock,
@@ -194,9 +195,7 @@ function validateArtifact(f: ArtifactForm): string | null {
 
 function validateWeapon(f: WeaponForm): string | null {
   if (!f.key) return "weapon is required";
-  const level = Number(f.level);
-  const cap = LEVEL_CAPS[Number(f.ascension)];
-  if (!Number.isInteger(level) || level < 1 || level > cap) return `level must be 1–${cap} at ascension ${f.ascension}`;
+  if (!parseLevelShown(f.levelShown)) return "level must look like 60/60 with a cap of 20, 40, 50, 60, 70, 80 or 90";
   if (!f.baseAtk.trim() || Number.isNaN(Number(f.baseAtk.replace(/,/g, "")))) return "base ATK (as shown) needs a number";
   if (Number(f.rarity) >= 3 && !(Number(f.refinement) >= 1 && Number(f.refinement) <= 5)) return "refinement must be 1–5";
   return null;
@@ -504,19 +503,12 @@ export function Review() {
                   </select>
                 </label>
                 <label className={labelCls}>
-                  Level
-                  <input type="number" min={1} max={90} value={weaponForm.level} onChange={(e) => setWeaponForm({ ...weaponForm, level: e.target.value })} className={`${field} mt-1 w-full`} />
+                  Level (as shown, e.g. 60/60)
+                  <input value={weaponForm.levelShown} onChange={(e) => setWeaponForm({ ...weaponForm, levelShown: e.target.value })} className={`${field} mt-1 w-full font-mono`} placeholder="level/cap" />
                 </label>
-                <label className={labelCls}>
-                  Ascension (level cap)
-                  <select value={weaponForm.ascension} onChange={(e) => setWeaponForm({ ...weaponForm, ascension: e.target.value })} className={`${field} mt-1 w-full`}>
-                    {LEVEL_CAPS.map((cap, a) => (
-                      <option key={a} value={a}>
-                        {a} — cap {cap}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className={`${labelCls} self-end pb-2`}>
+                  {parseLevelShown(weaponForm.levelShown) ? `ascension ${parseLevelShown(weaponForm.levelShown)!.ascension}` : "ascension —"}
+                </div>
                 <label className={labelCls}>
                   Refinement
                   <select value={weaponForm.refinement} onChange={(e) => setWeaponForm({ ...weaponForm, refinement: e.target.value })} className={`${field} mt-1 w-full`}>
