@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import sys
 import time
 from pathlib import Path
 
@@ -85,6 +86,8 @@ def export(model: nn.Module, charset: list[str], game: str, device) -> None:
 
 
 def main() -> None:
+    # Windows consoles default to cp1252; keep progress lines printable anywhere.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", choices=["even", "odd", "all"], default="even")
     ap.add_argument("--epochs", type=int, default=60)
@@ -129,20 +132,20 @@ def main() -> None:
             nn.utils.clip_grad_norm_(model.parameters(), 5.0)
             opt.step()
             sched.step()
-            loss_sum += float(loss)
+            loss_sum += loss.item()
         acc, char_err, wrong = evaluate(model, val_loader, charset, device)
         print(f"epoch {epoch:3d}  loss {loss_sum / max(1, len(train_loader)):.3f}  val line-acc {acc * 100:5.1f}%  CER {char_err * 100:4.2f}%  ({time.time() - t0:.0f}s)")
         if acc >= best:
             best = acc
             torch.save(model.state_dict(), ROOT / f"{args.game}-{args.split}.pt")
             if wrong:
-                print("   sample errors: " + "; ".join(f"{p!r}≠{t!r}" for p, t in wrong[:4]))
+                print("   sample errors: " + "; ".join(f"{p!r} != {t!r}" for p, t in wrong[:4]))
 
     model.load_state_dict(torch.load(ROOT / f"{args.game}-{args.split}.pt", map_location=device))
     acc, char_err, wrong = evaluate(model, val_loader, charset, device)
     print(f"best val line-acc {acc * 100:.1f}%  CER {char_err * 100:.2f}%  ({len(wrong)} wrong of {len(val_samples)})")
     for p, t in wrong[:30]:
-        print(f"   {p!r} ≠ {t!r}")
+        print(f"   {p!r} != {t!r}")
     export(model, charset, args.game, device)
 
 
