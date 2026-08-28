@@ -19,7 +19,8 @@ export type PipelineEvent =
   | { type: "status"; state: PipelineState; detail: string }
   | { type: "artifact-logged"; name: string; artifact: Artifact; sessionCount: number; totalCount: number }
   | { type: "duplicate"; name: string; artifact: Artifact }
-  | { type: "rejected"; reason: string; rejectPath: string | null };
+  | { type: "rejected"; reason: string; rejectPath: string | null }
+  | { type: "sample-saved"; path: string; count: number };
 
 export const PIPELINE_EVENT = "pipeline-event";
 

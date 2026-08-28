@@ -36,6 +36,7 @@ pub fn run() {
             pipeline::pipeline_running,
             pipeline::default_output_path,
             pipeline::rejects_dir,
+            pipeline::samples_dir,
         ])
         .setup(|_app| {
             log::info!("OpenCollectionReader started");

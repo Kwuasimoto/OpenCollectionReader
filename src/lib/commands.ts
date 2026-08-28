@@ -14,9 +14,10 @@ export const logPath = () => call<string>("log_path");
 export const logTest = () => call<void>("log_test");
 
 /** Resolves to the number of artifacts already in the output file. */
-export const pipelineStart = (output: string, input?: string) =>
-  call<number>("pipeline_start", { output, input: input ?? null });
+export const pipelineStart = (output: string, recordSamples: boolean, input?: string) =>
+  call<number>("pipeline_start", { output, input: input ?? null, recordSamples });
 export const pipelineStop = () => call<void>("pipeline_stop");
 export const pipelineRunning = () => call<boolean>("pipeline_running");
 export const defaultOutputPath = () => call<string>("default_output_path");
 export const rejectsDir = () => call<string>("rejects_dir");
+export const samplesDir = () => call<string>("samples_dir");

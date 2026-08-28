@@ -28,6 +28,9 @@ pub struct Config {
     pub input: Option<PathBuf>,
     /// Where panels that failed to parse are saved for inspection.
     pub rejects_dir: PathBuf,
+    /// When set, every panel the detector emits is saved here as
+    /// `NNN.png` — parsed or not — to build a training corpus.
+    pub samples_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -58,6 +61,10 @@ pub enum Event {
     Rejected {
         reason: String,
         reject_path: Option<PathBuf>,
+    },
+    SampleSaved {
+        path: PathBuf,
+        count: usize,
     },
 }
 
@@ -120,6 +127,10 @@ pub fn start(
                 let store = Store::load(cfg.input.as_deref().unwrap_or(&cfg.output))?;
                 log::info!("store has {} artifacts", store.len());
                 let recognizer = ocr::build_recognizer(profile)?;
+                let sample_count = cfg.samples_dir.as_deref().map_or(0, count_pngs);
+                if let Some(dir) = &cfg.samples_dir {
+                    log::info!("recording panels to {} ({} already there)", dir.display(), sample_count);
+                }
                 Ok(Session {
                     profile,
                     cfg,
@@ -127,6 +138,7 @@ pub fn start(
                     recognizer,
                     detector: Detector::new(profile),
                     session_count: 0,
+                    sample_count,
                     state: State::Searching,
                     sink: Box::new(sink),
                 })
@@ -153,6 +165,7 @@ struct Session {
     recognizer: Box<dyn TextRecognizer + Send>,
     detector: Detector,
     session_count: usize,
+    sample_count: usize,
     state: State,
     sink: Sink,
 }
@@ -175,6 +188,7 @@ impl Session {
         let Some(panel) = self.detector.observe(&sample) else {
             return;
         };
+        self.record_sample(&panel);
         let started = Instant::now();
         let text = match ocr::read_panel(self.recognizer.as_ref(), self.profile, &panel) {
             Ok(text) => text,
@@ -222,11 +236,34 @@ impl Session {
         }
     }
 
+    /// Saves the panel for training when recording is on. Failure to save
+    /// is logged and does not stop recognition.
+    fn record_sample(&mut self, panel: &RgbaImage) {
+        let Some(dir) = &self.cfg.samples_dir else {
+            return;
+        };
+        self.sample_count += 1;
+        let path = dir.join(format!("{:03}.png", self.sample_count));
+        match std::fs::create_dir_all(dir).and_then(|()| panel.save(&path).map_err(std::io::Error::other)) {
+            Ok(()) => {
+                log::info!("sample {} saved to {}", self.sample_count, path.display());
+                (self.sink)(Event::SampleSaved { path, count: self.sample_count });
+            }
+            Err(e) => log::error!("could not save sample to {}: {e}", path.display()),
+        }
+    }
+
     fn reject(&mut self, reason: String, panel: &RgbaImage) {
         let reject_path = save_reject(&self.cfg.rejects_dir, panel);
         log::warn!("rejected: {reason}");
         (self.sink)(Event::Rejected { reason, reject_path });
     }
+}
+
+fn count_pngs(dir: &Path) -> usize {
+    std::fs::read_dir(dir)
+        .map(|rd| rd.filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "png")).count())
+        .unwrap_or(0)
 }
 
 fn save_reject(dir: &Path, panel: &RgbaImage) -> Option<PathBuf> {

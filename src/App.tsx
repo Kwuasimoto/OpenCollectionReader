@@ -12,10 +12,12 @@ import {
   pipelineStart,
   pipelineStop,
   rejectsDir,
+  samplesDir,
 } from "./lib/commands";
 import { onPipelineEvent, type Artifact, type PipelineState } from "./lib/events";
 
 const OUTPUT_KEY = "outputPath";
+const RECORD_KEY = "recordSamples";
 
 type Status = { state: PipelineState; detail: string };
 type Last = { name: string; artifact: Artifact; note?: string };
@@ -54,6 +56,14 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [logFile, setLogFile] = useState("");
   const [onTop, setOnTop] = useState(false);
+  const [recordSamples, setRecordSamples] = useState(() => {
+    try {
+      return localStorage.getItem(RECORD_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [samples, setSamples] = useState(0);
 
   useEffect(() => {
     const stored = readStoredPath();
@@ -77,6 +87,9 @@ export default function App() {
           break;
         case "rejected":
           setLastRejected(e.reason);
+          break;
+        case "sample-saved":
+          setSamples(e.count);
           break;
       }
     });
@@ -103,7 +116,7 @@ export default function App() {
   const start = async () => {
     setError(null);
     setLastRejected(null);
-    const r = await pipelineStart(outputPath);
+    const r = await pipelineStart(outputPath, recordSamples);
     if (!r.success) return setError(r.error);
     storePath(outputPath);
     setRunning(true);
@@ -121,6 +134,22 @@ export default function App() {
     const r = await rejectsDir();
     if (r.success) void revealItemInDir(r.data);
     else setError(r.error);
+  };
+
+  const openSamples = async () => {
+    const r = await samplesDir();
+    if (r.success) void revealItemInDir(r.data);
+    else setError(r.error);
+  };
+
+  const toggleRecord = () => {
+    const next = !recordSamples;
+    setRecordSamples(next);
+    try {
+      localStorage.setItem(RECORD_KEY, next ? "1" : "0");
+    } catch {
+      /* per-viewer convenience only */
+    }
   };
 
   const toggleOnTop = async () => {
@@ -151,6 +180,9 @@ export default function App() {
           </button>
           <button onClick={() => void openRejects()} className={button}>
             Rejects folder
+          </button>
+          <button onClick={() => void openSamples()} className={button} title="Panels recorded for training">
+            Samples folder
           </button>
         </div>
       </header>
@@ -189,6 +221,11 @@ export default function App() {
         <span>
           In file: <span className="font-semibold">{counts.total}</span>
         </span>
+        <label className="flex items-center gap-2 text-neutral-300" title="Save every panel seen to the samples folder, for training a model">
+          <input type="checkbox" checked={recordSamples} onChange={toggleRecord} disabled={running} />
+          Record panels for training
+          {samples > 0 && <span className="text-neutral-500">({samples} saved)</span>}
+        </label>
         {error && <span className="truncate text-red-400">{error}</span>}
         {!error && lastRejected && <span className="truncate text-amber-300">Last rejected: {lastRejected}</span>}
       </section>
