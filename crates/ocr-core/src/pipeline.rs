@@ -20,13 +20,27 @@ use thiserror::Error;
 /// Panel samples per second come from this; recognition only runs on change.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
-/// Matching frames gathered before a character screen is read (600 ms at
+/// Settled frames gathered before a character screen is read (600 ms at
 /// the sample rate): slow sparkles need that long to move off a pixel.
 const CHARACTER_HOLD_FRAMES: usize = 6;
-/// Fingerprint drift that still counts as the same character screen.
-const CHARACTER_TOLERANCE: i64 = 40;
 /// Drift of the header-name profile that still counts as the same character.
 const HEADER_TOLERANCE: i64 = 40;
+
+/// What makes a character screen a new one: the open tab, the element and
+/// the header-name profile. Sparkles and the idle animation change none of
+/// these, so a screen is read once, and again only when one of them does.
+#[derive(Debug, Clone)]
+struct ScreenKey {
+    tab: Tab,
+    element: Option<&'static str>,
+    header: Vec<i64>,
+}
+
+impl ScreenKey {
+    fn same(&self, other: &ScreenKey) -> bool {
+        self.tab == other.tab && self.element == other.element && crate::detect::within(&self.header, &other.header, HEADER_TOLERANCE)
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -173,13 +187,11 @@ pub fn start(
                     store,
                     recognizer,
                     detector: Detector::for_panels(profile),
-                    character_detector: Detector::for_characters(profile),
                     drafts: HashMap::new(),
-                    last_character_screen: None,
-                    character_hold: None,
+                    last_screen: None,
+                    screen_hold: None,
                     current: None,
                     pending: Vec::new(),
-                    recorded_screens: Vec::new(),
                     session_count: 0,
                     weapon_session_count: 0,
                     sample_count,
@@ -208,17 +220,15 @@ struct Session {
     store: Store,
     recognizer: Box<dyn TextRecognizer + Send>,
     detector: Detector,
-    character_detector: Detector,
     /// Character tabs seen so far, by character key.
     drafts: HashMap<String, CharacterDraft>,
-    /// Tab + text of the last character screen read, so a fingerprint
-    /// wobble on an unchanged screen costs nothing.
-    last_character_screen: Option<String>,
-    /// Frames of the character screen being held before it is read, with
-    /// the header-name profile of the latest one. Sparkles drift between
-    /// frames while text stays put, so the per-pixel minimum over
-    /// [`CHARACTER_HOLD_FRAMES`] matching frames wipes them before reading.
-    character_hold: Option<(Vec<i64>, Vec<RgbaImage>, Vec<i64>)>,
+    /// The character screen read last; the same one is not read again.
+    last_screen: Option<ScreenKey>,
+    /// Settled frames of the character screen being held before it is
+    /// read. Sparkles drift between frames while text stays put, so the
+    /// per-pixel minimum over [`CHARACTER_HOLD_FRAMES`] of them wipes them
+    /// before reading.
+    screen_hold: Option<(ScreenKey, Vec<RgbaImage>)>,
     /// The character whose Attributes tab was read last, with the header
     /// name profile seen then: Constellation and Talents readings attach
     /// to it while the header still looks the same.
@@ -226,9 +236,6 @@ struct Session {
     /// Constellation/Talents readings seen before an Attributes read for
     /// their header, attached when it arrives.
     pending: Vec<(Tab, TabData, Vec<i64>)>,
-    /// Fingerprints of character screens recorded this session, so a
-    /// screen that drifts back and forth is saved once.
-    recorded_screens: Vec<Vec<i64>>,
     session_count: usize,
     weapon_session_count: usize,
     sample_count: usize,
@@ -378,78 +385,57 @@ impl Session {
     }
 
     fn on_character_screen(&mut self, sample: RgbaImage, header_print: Vec<i64>) {
-        let fingerprint = self.profile.character.fingerprint(&sample);
-        if let Some((held, frames, latest_header)) = &mut self.character_hold {
-            if crate::detect::within(held, &fingerprint, CHARACTER_TOLERANCE) {
-                frames.push(sample);
-                *latest_header = header_print;
-                if frames.len() < CHARACTER_HOLD_FRAMES {
-                    return;
-                }
-                let (_, frames, header) = self.character_hold.take().expect("hold present");
-                return self.read_character_frames(frames, header);
-            }
-            // The screen changed: read what was gathered, then watch the new one.
-            let (_, frames, header) = self.character_hold.take().expect("hold present");
-            self.read_character_frames(frames, header);
+        let screen = &self.profile.character;
+        let Some(tab) = screen.active_tab(&sample) else {
+            self.flush_hold();
+            return;
+        };
+        if !screen.settled(tab, &sample) {
+            // Still animating in; whatever was held belongs to the screen
+            // before the switch.
+            self.flush_hold();
+            return;
         }
-        if self.character_detector.observe(&sample).is_some() {
-            self.character_hold = Some((fingerprint, vec![sample], header_print));
+        let key = ScreenKey { tab, element: screen.element(&sample), header: header_print };
+        if self.last_screen.as_ref().is_some_and(|last| last.same(&key)) {
+            return; // read already; sparkles and idle motion are not news
+        }
+        match &mut self.screen_hold {
+            Some((held, frames)) if held.same(&key) => {
+                frames.push(sample);
+                if frames.len() >= CHARACTER_HOLD_FRAMES {
+                    self.flush_hold();
+                }
+            }
+            _ => {
+                self.flush_hold();
+                self.screen_hold = Some((key, vec![sample]));
+            }
         }
     }
 
-    fn read_character_frames(&mut self, frames: Vec<RgbaImage>, header_print: Vec<i64>) {
-        // A screen switch fades the column in; frames from before the fade
-        // would blank the minimum, so keep only those that look like the
-        // last one.
-        let Some(last) = frames.last() else {
-            return;
-        };
-        let settled = self.profile.character.fingerprint(last);
-        let keep: Vec<&RgbaImage> = frames
-            .iter()
-            .filter(|f| crate::detect::within(&self.profile.character.fingerprint(f), &settled, CHARACTER_TOLERANCE))
-            .collect();
-        let Some(composite) = darkest_of(keep.into_iter()) else {
-            return;
-        };
-        let Some(tab) = self.profile.character.active_tab(&composite) else {
-            return;
-        };
-        if !self.profile.character.settled(tab, &composite) {
-            // Still animating in. Forget it, so the finished screen — which
-            // may differ from this frame by less than the drift tolerance —
-            // is emitted again and read then.
-            log::debug!("character {tab:?}: content not on screen yet, waiting");
-            self.character_detector.reset();
-            return;
+    /// Reads whatever screen is being held, if any.
+    fn flush_hold(&mut self) {
+        if let Some((key, frames)) = self.screen_hold.take() {
+            self.read_character_frames(frames, key);
         }
+    }
+
+    fn read_character_frames(&mut self, frames: Vec<RgbaImage>, key: ScreenKey) {
+        // Every held frame was settled and of this screen, so the per-pixel
+        // minimum only removes what moved: the sparkles.
+        let Some(composite) = darkest_of(frames.iter()) else {
+            return;
+        };
+        let tab = key.tab;
+        let header_print = key.header.clone();
+        self.last_screen = Some(key);
         let started = Instant::now();
         let text = match ocr::read_character_screen(self.recognizer.as_ref(), self.profile, tab, &composite) {
             Ok(text) => text,
             Err(e) => return self.reject(format!("ocr: {e}"), &composite),
         };
-        // Sameness is judged on what a reading would mean, not on raw
-        // text: the small header is read with noise while untrained, and
-        // that must not turn one screen into ten samples.
-        let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
-        // Coarse (bucket 64): sparkles nudge the header profile by a few
-        // pixels and must not make the same screen look new.
-        let header = header_print.iter().map(|v| (v / 64).to_string()).collect::<Vec<_>>().join(".");
-        let signature = match tab {
-            Tab::Attributes => format!("{tab:?}|{}|{}", text.name.trim(), digits(&text.level)),
-            Tab::Constellation => format!("{tab:?}|{header}"),
-            Tab::Talents => format!("{tab:?}|{header}|{}", text.talents.iter().map(|t| digits(t)).collect::<Vec<_>>().join(",")),
-        };
-        if self.last_character_screen.as_deref() == Some(signature.as_str()) {
-            return;
-        }
-        self.last_character_screen = Some(signature);
-        let print = self.profile.character.fingerprint(&composite);
-        if !self.recorded_screens.iter().any(|seen| crate::detect::within(seen, &print, CHARACTER_TOLERANCE)) {
-            self.recorded_screens.push(print);
-            self.record_sample(&composite);
-        }
+        self.record_sample(&composite);
         log::debug!("character {tab:?} text: {text:?}");
         let reading = match (self.profile.read_character)(&self.profile.character, tab, &text, &composite) {
             Ok(reading) => reading,
@@ -620,7 +606,8 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
                 }
                 let mut s = lock(&session);
                 s.detector.reset();
-                s.character_detector.reset();
+                s.last_screen = None;
+                s.screen_hold = None;
                 s.set_state(State::Searching, "Game window closed — waiting for it to come back");
             }
             Err(CaptureError::WindowNotFound(_)) => {

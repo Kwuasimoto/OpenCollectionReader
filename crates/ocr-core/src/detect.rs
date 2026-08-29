@@ -45,13 +45,6 @@ impl Detector {
         Self::new(move |img| looks_like_item(&profile.regions, img), |img| vec![hash_panel(img) as i64], 0)
     }
 
-    /// Character screen composites with a data-bearing tab open. Star
-    /// particles drift behind the text, so sameness is a tolerant profile
-    /// of the text regions (and, on the Constellation tab, the rings):
-    /// 40 pixels of drift per segment is noise, a different name is not.
-    pub fn for_characters(profile: &'static GameProfile) -> Self {
-        Self::new(move |img| profile.character.active_tab(img).is_some(), move |img| profile.character.fingerprint(img), 40)
-    }
 
     /// Feed one sample. Returns it when the gate accepts it, it has held
     /// still for [`STABLE_SAMPLES`], and it differs from the last one

@@ -30,8 +30,8 @@ fn main() {
             panel.save(out.join(format!("frame{n}-panel.png"))).unwrap();
             composite.save(out.join(format!("frame{n}-composite.png"))).unwrap();
             let tab = GENSHIN.character.active_tab(&composite);
-            let print = GENSHIN.character.fingerprint(&composite);
-            println!("frame {n}: tab {tab:?}  fingerprint {print:?}");
+            let settled = tab.map(|t| GENSHIN.character.settled(t, &composite));
+            println!("frame {n}: tab {tab:?}  element {:?}  settled {settled:?}", GENSHIN.character.element(&composite));
             *n += 1;
         })
     };

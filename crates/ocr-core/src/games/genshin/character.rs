@@ -232,27 +232,6 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_tells_tabs_apart_but_ignores_particles() {
-        use crate::detect::within;
-        let s = &GENSHIN.character;
-        let a = composite("character-attributes.png");
-        let c = composite("character-constellation.png");
-        let t = composite("character-talents.png");
-        let x = composite("character-talents-c6.png");
-        assert!(!within(&s.fingerprint(&a), &s.fingerprint(&c), 40));
-        assert!(!within(&s.fingerprint(&c), &s.fingerprint(&t), 40));
-        assert!(!within(&s.fingerprint(&t), &s.fingerprint(&x), 40), "Bennett vs Xinyan talents");
-        // A few drifting white particles must not count as a new screen.
-        let mut twinkle = t.clone();
-        for (i, (x, y)) in [(60u32, 200u32), (100, 430), (300, 510), (250, 470), (200, 1000)].into_iter().enumerate() {
-            for dx in 0..3 {
-                twinkle.put_pixel(x + i as u32 + dx, y, image::Rgba([255, 255, 255, 255]));
-            }
-        }
-        assert!(within(&s.fingerprint(&t), &s.fingerprint(&twinkle), 40));
-    }
-
-    #[test]
     fn transitional_screens_are_not_settled() {
         let s = &GENSHIN.character;
         assert!(s.settled(Tab::Attributes, &composite("character-attributes.png")));

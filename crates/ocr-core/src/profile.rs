@@ -256,42 +256,6 @@ impl CharacterScreen {
         Self::segments(crop, Rect::new(0, 0, crop.width(), crop.height()), 120).to_vec()
     }
 
-    /// Identity of a composite for change detection, compared with a
-    /// tolerance (see [`crate::detect::within`]): the open tab, the badge
-    /// hue, then the text regions in 8 column segments each, then — on the
-    /// Constellation tab only, where they mean something — each node's ring
-    /// brightness in hundredths. Drifting particles move these by a few
-    /// pixels; a different name, level or tab moves them by far more.
-    pub fn fingerprint(&self, img: &RgbaImage) -> Vec<i64> {
-        let tab = self.active_tab(img);
-        let ring = |(cx, cy): (u32, u32)| -> i64 {
-            let (mut sum, mut n) = (0f32, 0u32);
-            for y in cy.saturating_sub(40)..=(cy + 40).min(img.height().saturating_sub(1)) {
-                for x in cx.saturating_sub(40)..=(cx + 40).min(img.width().saturating_sub(1)) {
-                    let d = ((x as f32 - cx as f32).powi(2) + (y as f32 - cy as f32).powi(2)).sqrt();
-                    if (30.0..=40.0).contains(&d) {
-                        let [r, g, b, _] = img.get_pixel(x, y).0;
-                        sum += f32::from(r.max(g).max(b)) / 255.0;
-                        n += 1;
-                    }
-                }
-            }
-            if n == 0 { 0 } else { (sum / n as f32 * 100.0) as i64 }
-        };
-        let mut parts: Vec<i64> = vec![tab.map_or(0, |t| (t as i64 + 1) * 10_000), self.badge_hue(img).0 as i64 * 100];
-        parts.extend(Self::segments(img, self.name.rect, 200));
-        parts.extend(Self::segments(img, self.level.rect, 200));
-        for t in &self.talent_boxes(img) {
-            parts.extend(Self::segments(img, t.rect, 200));
-        }
-        if tab == Some(Tab::Constellation) {
-            parts.extend(self.nodes.map(ring));
-        } else {
-            parts.extend([0i64; 6]);
-        }
-        parts
-    }
-
     /// Whether the tab's own content has finished appearing: the Attributes
     /// column shows a name, the Talents column shows three level lines, the
     /// Constellation nodes show their white glyphs. A frame caught
