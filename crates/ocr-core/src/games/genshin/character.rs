@@ -67,13 +67,12 @@ pub fn read(screen: &CharacterScreen, tab: Tab, text: &CharacterText, composite:
         }
         Tab::Constellation => TabData::Constellation { count: count_constellations(screen, composite) },
         Tab::Talents => {
-            let boxes = screen.talent_boxes(composite);
             let mut shown = [0u8; 3];
             let mut boosted = [false; 3];
             for i in 0..3 {
                 gate(["auto", "skill", "burst"][i], c.talents[i])?;
                 shown[i] = parse_talent(&text.talents[i])?;
-                boosted[i] = is_boosted(boxes[i].rect, composite);
+                boosted[i] = is_boosted(text.talent_boxes[i], composite);
             }
             let base = |i: usize| -> Result<u8, ParseError> {
                 let v = if boosted[i] { shown[i].saturating_sub(3) } else { shown[i] };
@@ -141,6 +140,7 @@ mod tests {
             name: name.into(),
             level: level.into(),
             talents: talents.map(str::to_string),
+            talent_boxes: GENSHIN.character.talents.map(|r| r.rect),
             confidence: CharacterConfidence::uniform(1.0),
         }
     }
@@ -245,17 +245,42 @@ mod tests {
         assert!(!s.settled(Tab::Constellation, &composite("composite-constellation-animating.png")), "nodes still animating in");
     }
 
+    /// The true `Lv.` rows of each fixture must be among the candidates
+    /// (the reader picks the three that read as levels).
     #[test]
-    fn talent_levels_are_located_per_screen() {
+    fn talent_level_rows_are_among_the_candidates() {
         let s = &GENSHIN.character;
-        // Bennett: no alternate sprint, short names — the nominal rows.
-        let b = s.talent_boxes(&composite("character-talents.png"));
-        assert!(b.iter().zip(&s.talents).all(|(got, nominal)| got.rect.y.abs_diff(nominal.rect.y) <= 8), "{b:?}");
-        // Mona: "Illusory Torrent" (no level) sits third, pushing the burst
-        // level to the fourth row.
-        let m = s.talent_boxes(&composite("composite-talents-mona.png"));
-        assert!(m[0].rect.y.abs_diff(458) <= 8 && m[1].rect.y.abs_diff(549) <= 8 && m[2].rect.y.abs_diff(732) <= 8, "{m:?}");
-        assert_eq!([0, 1, 2].map(|i| is_boosted(m[i].rect, &composite("composite-talents-mona.png"))), [false, false, false]);
+        let cases: [(&str, [u32; 3]); 6] = [
+            ("character-talents.png", [464, 555, 646]),      // Bennett
+            ("character-talents-c6.png", [464, 555, 646]),   // Xinyan, two cyan
+            ("composite-talents-zhongli.png", [464, 555, 647]),
+            ("composite-talents-mona.png", [464, 555, 738]), // alternate sprint in row 3
+            ("composite-talents-qiqi.png", [464, 555, 664]), // wrapped name, bright scene
+            ("composite-talents-sucrose.png", [463, 563, 660]), // wrapped names, two cyan
+        ];
+        for (file, rows) in cases {
+            let img = composite(file);
+            let candidates = s.talent_candidates(&img);
+            for y in rows {
+                assert!(
+                    candidates.iter().any(|c| (c.rect.y + 6).abs_diff(y) <= 8),
+                    "{file}: no candidate at y≈{y}; candidates {:?}",
+                    candidates.iter().map(|c| c.rect.y + 6).collect::<Vec<_>>()
+                );
+            }
+            assert!(candidates.len() <= 9, "{file}: {} candidates", candidates.len());
+        }
+    }
+
+    #[test]
+    fn level_lines_look_like_levels() {
+        use crate::ocr::looks_like_level;
+        for ok in ["Lv. 1", "Lv. 13", "L. 4", "Lv.9", "•Lv. 2"] {
+            assert!(looks_like_level(ok), "{ok:?}");
+        }
+        for bad in ["Fortune", "75 / Type II", "1x", "•,AC", "F VI0S", "", "Creation - 6308"] {
+            assert!(!looks_like_level(bad), "{bad:?}");
+        }
     }
 
     #[test]
@@ -265,13 +290,13 @@ mod tests {
 
     #[test]
     fn boosted_talents_are_cyan() {
-        let s = &GENSHIN.character;
+        let at = |y: u32| Rect::new(160, y - 6, 100, 28);
         let xinyan = composite("character-talents-c6.png");
-        let bx = s.talent_boxes(&xinyan);
-        assert_eq!([0, 1, 2].map(|i| is_boosted(bx[i].rect, &xinyan)), [false, true, true]);
+        assert_eq!([464, 555, 646].map(|y| is_boosted(at(y), &xinyan)), [false, true, true]);
         let bennett = composite("character-talents.png");
-        let bb = s.talent_boxes(&bennett);
-        assert_eq!([0, 1, 2].map(|i| is_boosted(bb[i].rect, &bennett)), [false, false, false]);
+        assert_eq!([464, 555, 646].map(|y| is_boosted(at(y), &bennett)), [false, false, false]);
+        let sucrose = composite("composite-talents-sucrose.png");
+        assert_eq!([463, 563, 660].map(|y| is_boosted(at(y), &sucrose)), [false, true, true]);
     }
 
     #[test]

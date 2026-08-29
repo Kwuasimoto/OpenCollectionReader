@@ -34,7 +34,8 @@ export type Character = {
   ascension: number;
   talent: { auto: number; skill: number; burst: number };
 };
-export type CharacterText = { name: string; level: string; talents: [string, string, string] };
+export type Rect = { x: number; y: number; w: number; h: number };
+export type CharacterText = { name: string; level: string; talents: [string, string, string]; talentBoxes: [Rect, Rect, Rect] };
 export type Reading = {
   /** Known on the Attributes tab only. */
   who: { key: string; display: string; element: string } | null;
@@ -63,6 +64,8 @@ export type Label = {
   constellation?: number | null;
   talentsShown?: [string, string, string];
   boosted?: [boolean, boolean, boolean];
+  /** Where the three level lines were read from, [x, y, w, h] each. */
+  talentBoxes?: number[][];
   negative: boolean;
 };
 export type WeaponText = {

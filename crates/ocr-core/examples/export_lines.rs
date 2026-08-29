@@ -11,7 +11,7 @@
 
 use image::RgbaImage;
 use ocr_core::crnn::prepare;
-use ocr_core::layout::{Font, Region};
+use ocr_core::layout::{Font, Rect, Region};
 use ocr_core::ocr::{crop, has_equipped_strip, luma};
 use ocr_core::vocab;
 use ocr_core::GENSHIN;
@@ -156,13 +156,27 @@ fn export_character_sample(id: &str, row: &Value, panel: &RgbaImage, out: &mut V
         }
         "talents" => {
             let talents = row["talentsShown"].as_array().ok_or("talentsShown missing")?;
-            let boxes = s.talent_boxes(panel);
+            // The boxes the reviewer's draft read from (candidates confirmed
+            // by the model); older labels fall back to the first candidates.
+            let recorded: Vec<Rect> = row["talentBoxes"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|b| {
+                            let v: Vec<u32> = b.as_array()?.iter().filter_map(|n| n.as_u64().map(|n| n as u32)).collect();
+                            (v.len() == 4).then(|| Rect::new(v[0], v[1], v[2], v[3]))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let nominal = s.talent_boxes(panel);
             for (i, region) in ["talent_auto", "talent_skill", "talent_burst"].into_iter().enumerate() {
                 let n = talents.get(i).and_then(Value::as_str).unwrap_or("").trim();
                 if n.is_empty() {
                     return Err(format!("talentsShown[{i}] empty"));
                 }
-                push(region, boxes[i], format!("Lv. {n}"));
+                let r = recorded.get(i).copied().map_or(nominal[i], |rect| Region { rect, ..nominal[i] });
+                push(region, r, format!("Lv. {n}"));
             }
         }
         _ => {}

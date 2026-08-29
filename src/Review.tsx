@@ -112,7 +112,8 @@ function characterFormFrom(draft: SampleDraft, label: Label | null): CharacterFo
   return f;
 }
 
-function characterLabel(id: string, f: CharacterForm): Label {
+function characterLabel(id: string, f: CharacterForm, draft: SampleDraft | null): Label {
+  const boxes = draft?.characterText?.talentBoxes.map((r) => [r.x, r.y, r.w, r.h]) ?? [];
   return {
     id,
     kind: "character",
@@ -126,6 +127,7 @@ function characterLabel(id: string, f: CharacterForm): Label {
     constellation: f.tab === "constellation" ? Number(f.constellation) : null,
     talentsShown: f.tab === "talents" ? (f.talentsShown.map((s) => s.trim()) as [string, string, string]) : ["", "", ""],
     boosted: f.tab === "talents" ? f.boosted : [false, false, false],
+    talentBoxes: f.tab === "talents" ? boxes : [],
   };
 }
 
@@ -378,7 +380,7 @@ export function Review() {
     } else if (kind === "character") {
       const problem = validateCharacter(characterForm);
       if (problem) return setError(problem);
-      label = characterLabel(current.id, characterForm);
+      label = characterLabel(current.id, characterForm, draft);
     } else {
       const problem = validateArtifact(artifactForm);
       if (problem) return setError(problem);

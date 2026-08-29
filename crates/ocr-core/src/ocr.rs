@@ -213,7 +213,18 @@ pub struct CharacterText {
     pub name: String,
     pub level: String,
     pub talents: [String; 3],
+    /// The boxes the three talent levels were read from (candidates the
+    /// model confirmed as `Lv. N`); the boost colour is judged inside them.
+    pub talent_boxes: [crate::layout::Rect; 3],
     pub confidence: CharacterConfidence,
+}
+
+/// Whether a line reads like `Lv. N`: a short non-digit prefix and one or
+/// two digits at the end, nothing else.
+pub fn looks_like_level(text: &str) -> bool {
+    let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let digits = t.chars().rev().take_while(char::is_ascii_digit).count();
+    (1..=2).contains(&digits) && t.chars().count() - digits <= 4
 }
 
 pub fn read_character_screen(
@@ -237,18 +248,32 @@ pub fn read_character_screen(
     let (level, level_c) = if tab == Tab::Attributes { read(s.level)? } else { (String::new(), 1.0) };
     let mut talents: [String; 3] = Default::default();
     let mut talents_c = [1.0f32; 3];
+    let mut talent_boxes = s.talents.map(|r| r.rect);
     if tab == Tab::Talents {
-        let boxes = s.talent_boxes(composite);
-        for i in 0..3 {
-            let (t, c) = read(boxes[i])?;
-            talents[i] = t;
-            talents_c[i] = c;
+        // Read candidates top to bottom; the first three that read like a
+        // level are the combat talents (names and passives never do).
+        let mut found = 0;
+        for candidate in s.talent_candidates(composite).into_iter().take(9) {
+            let (t, c) = read(candidate)?;
+            if looks_like_level(&t) {
+                talents[found] = t;
+                talents_c[found] = c;
+                talent_boxes[found] = candidate.rect;
+                found += 1;
+                if found == 3 {
+                    break;
+                }
+            }
+        }
+        for i in found..3 {
+            talents_c[i] = 0.0; // nothing read: let the parser gate it
         }
     }
     Ok(CharacterText {
         name,
         level,
         talents,
+        talent_boxes,
         confidence: CharacterConfidence { name: name_c, level: level_c, talents: talents_c },
     })
 }

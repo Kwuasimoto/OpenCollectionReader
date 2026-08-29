@@ -23,8 +23,10 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 /// Settled frames gathered before a character screen is read (600 ms at
 /// the sample rate): slow sparkles need that long to move off a pixel.
 const CHARACTER_HOLD_FRAMES: usize = 6;
-/// Drift of the header-name profile that still counts as the same character.
-const HEADER_TOLERANCE: i64 = 40;
+/// Drift of the header-name profile that still counts as the same
+/// character. Generous: sparkles cross the header; a different name moves
+/// several segments by hundreds.
+const HEADER_TOLERANCE: i64 = 100;
 
 /// What makes a character screen a new one: the open tab, the element and
 /// the header-name profile. Sparkles and the idle animation change none of
@@ -189,6 +191,7 @@ pub fn start(
                     detector: Detector::for_panels(profile),
                     drafts: HashMap::new(),
                     last_screen: None,
+                    landing: true,
                     screen_hold: None,
                     current: None,
                     pending: Vec::new(),
@@ -224,6 +227,10 @@ struct Session {
     drafts: HashMap<String, CharacterDraft>,
     /// The character screen read last; the same one is not read again.
     last_screen: Option<ScreenKey>,
+    /// Set by any unsettled frame after a read: a tab or character switch
+    /// re-animates the column, so "landed" is unsettled → settled, and a
+    /// screen is read only once per landing.
+    landing: bool,
     /// Settled frames of the character screen being held before it is
     /// read. Sparkles drift between frames while text stays put, so the
     /// per-pixel minimum over [`CHARACTER_HOLD_FRAMES`] of them wipes them
@@ -388,17 +395,24 @@ impl Session {
         let screen = &self.profile.character;
         let Some(tab) = screen.active_tab(&sample) else {
             self.flush_hold();
+            self.landing = true;
             return;
         };
         if !screen.settled(tab, &sample) {
             // Still animating in; whatever was held belongs to the screen
             // before the switch.
             self.flush_hold();
+            self.landing = true;
             return;
         }
         let key = ScreenKey { tab, element: screen.element(&sample), header: header_print };
-        if self.last_screen.as_ref().is_some_and(|last| last.same(&key)) {
-            return; // read already; sparkles and idle motion are not news
+        if !self.landing && self.screen_hold.is_none() {
+            return; // settled and already read since it landed
+        }
+        if self.last_screen.as_ref().is_some_and(|last| last.same(&key)) && self.screen_hold.is_none() {
+            // A brief flicker of the settled check, not a new screen.
+            self.landing = false;
+            return;
         }
         match &mut self.screen_hold {
             Some((held, frames)) if held.same(&key) => {
@@ -430,6 +444,7 @@ impl Session {
         let tab = key.tab;
         let header_print = key.header.clone();
         self.last_screen = Some(key);
+        self.landing = false;
         let started = Instant::now();
         let text = match ocr::read_character_screen(self.recognizer.as_ref(), self.profile, tab, &composite) {
             Ok(text) => text,
@@ -607,6 +622,7 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
                 let mut s = lock(&session);
                 s.detector.reset();
                 s.last_screen = None;
+                s.landing = true;
                 s.screen_hold = None;
                 s.set_state(State::Searching, "Game window closed — waiting for it to come back");
             }

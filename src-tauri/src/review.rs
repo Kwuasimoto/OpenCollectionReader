@@ -81,6 +81,9 @@ pub struct Label {
     pub talents_shown: [String; 3],
     #[serde(default, skip_serializing_if = "none_true")]
     pub boosted: [bool; 3],
+    /// Where the three level lines were read from, `[x, y, w, h]` each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub talent_boxes: Vec<[u32; 4]>,
     #[serde(default)]
     pub negative: bool,
 }

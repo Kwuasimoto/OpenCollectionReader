@@ -282,25 +282,46 @@ impl CharacterScreen {
         }
     }
 
-    /// Bands of white text rows in the talent search window, top to bottom.
+    /// Rows in the talent search window that could be a `Lv. N` line: text
+    /// that is neutral white or boost-cyan, right-aligned and short (a
+    /// level is ~45 px wide; names run far left). Colour alone cannot tell
+    /// names from levels on bright scenes, so these are candidates for the
+    /// reader to confirm, top to bottom.
     fn talent_bands(&self, img: &RgbaImage) -> Vec<(u32, u32)> {
         let s = self.talent_search;
-        let row_white = |y: u32| -> u32 {
-            (s.x..(s.x + s.w).min(img.width()))
-                .filter(|&x| {
-                    let [r, g, b, _] = img.get_pixel(x, y).0;
-                    r.min(g).min(b) > 200
-                })
-                .count() as u32
+        let short_from = s.x + 18;
+        let row = |y: u32| -> (u32, u32) {
+            // (level-coloured pixels in the window, of which left of `short_from`)
+            let (mut n, mut left) = (0u32, 0u32);
+            for x in s.x..(s.x + s.w).min(img.width()) {
+                let [r, g, b, _] = img.get_pixel(x, y).0;
+                let (lo, hi) = (r.min(g).min(b), r.max(g).max(b));
+                let neutral = lo > 180 && hi - lo < 25;
+                let cyan = r < 120 && g > 150 && b > 150;
+                if neutral || cyan {
+                    n += 1;
+                    if x < short_from {
+                        left += 1;
+                    }
+                }
+            }
+            (n, left)
         };
         let mut bands: Vec<(u32, u32)> = Vec::new();
         let mut start: Option<u32> = None;
+        let mut long_rows = 0u32;
         for y in s.y..=(s.y + s.h).min(img.height()) {
-            let ink = y < s.y + s.h && y < img.height() && row_white(y) >= 3;
+            let (n, left) = if y < s.y + s.h && y < img.height() { row(y) } else { (0, 0) };
+            let ink = n >= 3;
             match (start, ink) {
-                (None, true) => start = Some(y),
+                (None, true) => {
+                    start = Some(y);
+                    long_rows = u32::from(left > 1);
+                }
+                (Some(_), true) => long_rows += u32::from(left > 1),
                 (Some(y0), false) => {
-                    if y - y0 >= 6 {
+                    let h = y - y0;
+                    if (6..=26).contains(&h) && long_rows <= 2 {
                         bands.push((y0, y));
                     }
                     start = None;
@@ -311,23 +332,24 @@ impl CharacterScreen {
         bands
     }
 
-    /// Where the three combat-talent `Lv. N` lines are on this screen: the
-    /// first three bands of white text in the search window, top to bottom
-    /// (talent names are cream, passives and an alternate sprint carry no
-    /// level, so only levels are white). Falls back to the nominal boxes
-    /// when fewer than three bands are found.
+    /// Candidate `Lv. N` boxes, top to bottom, each the nominal box width
+    /// around a candidate band.
+    pub fn talent_candidates(&self, img: &RgbaImage) -> Vec<Region> {
+        let nominal = self.talents[0];
+        self.talent_bands(img)
+            .into_iter()
+            .map(|(y0, y1)| Region { rect: Rect::new(nominal.rect.x, y0.saturating_sub(6), nominal.rect.w, (y1 - y0) + 12), ..nominal })
+            .collect()
+    }
+
+    /// The first three candidates, or the nominal boxes when there are
+    /// fewer — the reader confirms which candidates are levels.
     pub fn talent_boxes(&self, img: &RgbaImage) -> [Region; 3] {
-        let bands = self.talent_bands(img);
-        if bands.len() < 3 {
+        let c = self.talent_candidates(img);
+        if c.len() < 3 {
             return self.talents;
         }
-        let mut out = self.talents;
-        for (i, (y0, y1)) in bands.iter().take(3).enumerate() {
-            let nominal = self.talents[i];
-            let h = (y1 - y0) + 12;
-            out[i] = Region { rect: Rect::new(nominal.rect.x, y0.saturating_sub(6), nominal.rect.w, h), ..nominal };
-        }
-        out
+        [c[0], c[1], c[2]]
     }
 }
 
