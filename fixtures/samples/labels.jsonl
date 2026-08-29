@@ -402,3 +402,94 @@
 {"id": "402", "kind": "weapon", "name": "Recurve Bow", "weapon": {"key": "RecurveBow", "level": 9, "ascension": 0, "refinement": 1, "location": "", "lock": false}, "rarity": 3, "baseAtk": "58", "secondaryLabel": "HP", "secondaryValue": "11.9%", "negative": false}
 {"id": "403", "kind": "weapon", "name": "Otherworldly Story", "weapon": {"key": "OtherworldlyStory", "level": 6, "ascension": 0, "refinement": 1, "location": "", "lock": false}, "rarity": 3, "baseAtk": "53", "secondaryLabel": "Energy Recharge", "secondaryValue": "9.9%", "negative": false}
 {"id": "404", "kind": "weapon", "name": "Messenger", "weapon": {"key": "Messenger", "level": 1, "ascension": 0, "refinement": 1, "location": "", "lock": false}, "rarity": 3, "baseAtk": "40", "secondaryLabel": "CRIT DMG", "secondaryValue": "6.8%", "negative": false}
+{"id": "405", "kind": "character", "name": "", "tab": "talents", "element": "Geo", "talentsShown": ["1", "8", "5"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "406", "kind": "character", "name": "", "tab": "constellation", "element": "Geo", "constellation": 0, "negative": false}
+{"id": "407", "kind": "character", "name": "Zhongli", "tab": "attributes", "characterKey": "Zhongli", "element": "Geo", "levelShown": "80 / 80", "negative": false}
+{"id": "408", "kind": "character", "name": "Mona", "tab": "attributes", "characterKey": "Mona", "element": "Hydro", "levelShown": "50 / 50", "negative": false}
+{"id": "409", "kind": "character", "name": "", "tab": "constellation", "element": "Hydro", "constellation": 0, "negative": false}
+{"id": "410", "kind": "character", "name": "", "tab": "talents", "element": "Hydro", "talentsShown": ["1", "2", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "411", "kind": "character", "name": "", "tab": "talents", "element": "Anemo", "talentsShown": ["2", "6", "6"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "412", "kind": "character", "name": "", "tab": "constellation", "element": "Anemo", "constellation": 0, "negative": false}
+{"id": "413", "kind": "character", "name": "Kaedehara Kazuha", "tab": "attributes", "characterKey": "KaedeharaKazuha", "element": "Anemo", "levelShown": "90 / 90", "negative": false}
+{"id": "414", "kind": "character", "name": "", "tab": "constellation", "element": "Cryo", "constellation": 0, "negative": false}
+{"id": "415", "kind": "character", "name": "Ganyu", "tab": "attributes", "characterKey": "Ganyu", "element": "Cryo", "levelShown": "90 / 90", "negative": false}
+{"id": "416", "kind": "character", "name": "", "tab": "talents", "element": "Cryo", "talentsShown": ["9", "6", "8"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "417", "kind": "character", "name": "", "tab": "talents", "element": "Pyro", "talentsShown": ["8", "6", "2"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "418", "kind": "character", "name": "", "tab": "constellation", "element": "Pyro", "constellation": 0, "negative": false}
+{"id": "419", "kind": "character", "name": "Yoimiya", "tab": "attributes", "characterKey": "Yoimiya", "element": "Pyro", "levelShown": "90 / 90", "negative": false}
+{"id": "420", "kind": "character", "name": "", "tab": "constellation", "element": "Electro", "constellation": 0, "negative": false}
+{"id": "421", "kind": "character", "name": "", "tab": "talents", "element": "Electro", "talentsShown": ["4", "5", "5"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "422", "kind": "character", "name": "Keqing", "tab": "attributes", "characterKey": "Keqing", "element": "Electro", "levelShown": "80 / 80", "negative": false}
+{"id": "423", "kind": "character", "name": "", "tab": "constellation", "element": "Pyro", "constellation": 2, "negative": false}
+{"id": "424", "kind": "character", "name": "", "tab": "talents", "element": "Pyro", "talentsShown": ["2", "6", "6"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "425", "kind": "character", "name": "Bennett", "tab": "attributes", "characterKey": "Bennett", "element": "Pyro", "levelShown": "70 / 70", "negative": false}
+{"id": "426", "kind": "character", "name": "", "tab": "constellation", "element": "Pyro", "constellation": 3, "negative": false}
+{"id": "427", "kind": "character", "name": "", "tab": "talents", "element": "Pyro", "talentsShown": ["3", "4", "7"], "boosted": [false, false, true], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "428", "kind": "character", "name": "Xiangling", "tab": "attributes", "characterKey": "Xiangling", "element": "Pyro", "levelShown": "70 / 70", "negative": false}
+{"id": "429", "kind": "character", "name": "", "tab": "constellation", "element": "Cryo", "constellation": 1, "negative": false}
+{"id": "430", "kind": "character", "name": "Qiqi", "tab": "attributes", "characterKey": "Qiqi", "element": "Cryo", "levelShown": "60 / 70", "negative": false}
+{"id": "431", "kind": "character", "name": "", "tab": "constellation", "element": "Dendro", "constellation": 5, "negative": false}
+{"id": "432", "kind": "character", "name": "", "tab": "talents", "element": "Dendro", "talentsShown": ["1", "4", "4"], "boosted": [false, true, true], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "433", "kind": "character", "name": "Eros", "tab": "attributes", "characterKey": "TravelerDendro", "element": "Dendro", "levelShown": "60 / 60", "negative": false}
+{"id": "434", "kind": "character", "name": "", "tab": "constellation", "element": "Anemo", "constellation": 6, "negative": false}
+{"id": "435", "kind": "character", "name": "", "tab": "talents", "element": "Anemo", "talentsShown": ["1", "9", "9"], "boosted": [false, true, true], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "436", "kind": "character", "name": "Sucrose", "tab": "attributes", "characterKey": "Sucrose", "element": "Anemo", "levelShown": "60 / 70", "negative": false}
+{"id": "437", "kind": "character", "name": "", "tab": "talents", "element": "Electro", "talentsShown": ["1", "4", "4"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "438", "kind": "character", "name": "", "tab": "constellation", "element": "Electro", "constellation": 2, "negative": false}
+{"id": "439", "kind": "character", "name": "Fischl", "tab": "attributes", "characterKey": "Fischl", "element": "Electro", "levelShown": "60 / 60", "negative": false}
+{"id": "440", "kind": "character", "name": "", "tab": "constellation", "element": "Anemo", "constellation": 4, "negative": false}
+{"id": "441", "kind": "character", "name": "", "tab": "talents", "element": "Anemo", "talentsShown": ["1", "5", "1"], "boosted": [false, true, false], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "442", "kind": "character", "name": "Shikanoin Heizou", "tab": "attributes", "characterKey": "ShikanoinHeizou", "element": "Anemo", "levelShown": "50 / 50", "negative": false}
+{"id": "443", "kind": "character", "name": "", "tab": "constellation", "element": "Hydro", "constellation": 0, "negative": false}
+{"id": "444", "kind": "character", "name": "", "tab": "talents", "element": "Hydro", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "445", "kind": "character", "name": "Barbara", "tab": "attributes", "characterKey": "Barbara", "element": "Hydro", "levelShown": "50 / 50", "negative": false}
+{"id": "446", "kind": "character", "name": "", "tab": "constellation", "element": "Hydro", "constellation": 2, "negative": false}
+{"id": "447", "kind": "character", "name": "Xingqiu", "tab": "attributes", "characterKey": "Xingqiu", "element": "Hydro", "levelShown": "40 / 40", "negative": false}
+{"id": "448", "kind": "character", "name": "Amber", "tab": "attributes", "characterKey": "Amber", "element": "Pyro", "levelShown": "40 / 40", "negative": false}
+{"id": "449", "kind": "character", "name": "", "tab": "constellation", "element": "Pyro", "constellation": 0, "negative": false}
+{"id": "450", "kind": "character", "name": "", "tab": "talents", "element": "Pyro", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "451", "kind": "character", "name": "", "tab": "constellation", "element": "Geo", "constellation": 3, "negative": false}
+{"id": "452", "kind": "character", "name": "", "tab": "talents", "element": "Geo", "talentsShown": ["1", "4", "1"], "boosted": [false, true, false], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "453", "kind": "character", "name": "Noelle", "tab": "attributes", "characterKey": "Noelle", "element": "Geo", "levelShown": "33 / 40", "negative": false}
+{"id": "454", "kind": "character", "name": "Tighnari", "tab": "attributes", "characterKey": "Tighnari", "element": "Dendro", "levelShown": "20 / 20", "negative": false}
+{"id": "455", "kind": "character", "name": "", "tab": "constellation", "element": "Dendro", "constellation": 0, "negative": false}
+{"id": "456", "kind": "character", "name": "", "tab": "talents", "element": "Dendro", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "457", "kind": "character", "name": "", "tab": "constellation", "element": "Geo", "constellation": 2, "negative": false}
+{"id": "458", "kind": "character", "name": "", "tab": "talents", "element": "Geo", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "459", "kind": "character", "name": "Yun Jin", "tab": "attributes", "characterKey": "YunJin", "element": "Geo", "levelShown": "20 / 40", "negative": false}
+{"id": "460", "kind": "character", "name": "", "tab": "constellation", "element": "Geo", "constellation": 0, "negative": false}
+{"id": "461", "kind": "character", "name": "", "tab": "talents", "element": "Geo", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "462", "kind": "character", "name": "Ningguang", "tab": "attributes", "characterKey": "Ningguang", "element": "Geo", "levelShown": "20 / 40", "negative": false}
+{"id": "463", "kind": "character", "name": "Sayu", "tab": "attributes", "characterKey": "Sayu", "element": "Anemo", "levelShown": "20 / 40", "negative": false}
+{"id": "464", "kind": "character", "name": "", "tab": "constellation", "element": "Anemo", "constellation": 0, "negative": false}
+{"id": "465", "kind": "character", "name": "", "tab": "talents", "element": "Anemo", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "466", "kind": "character", "name": "", "tab": "constellation", "element": "Cryo", "constellation": 1, "negative": false}
+{"id": "467", "kind": "character", "name": "Diona", "tab": "attributes", "characterKey": "Diona", "element": "Cryo", "levelShown": "20 / 40", "negative": false}
+{"id": "468", "kind": "character", "name": "", "tab": "talents", "element": "Cryo", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "469", "kind": "character", "name": "", "tab": "talents", "element": "Cryo", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "470", "kind": "character", "name": "", "tab": "constellation", "element": "Cryo", "constellation": 0, "negative": false}
+{"id": "471", "kind": "character", "name": "Chongyun", "tab": "attributes", "characterKey": "Chongyun", "element": "Cryo", "levelShown": "20 / 40", "negative": false}
+{"id": "472", "kind": "character", "name": "Kaeya", "tab": "attributes", "characterKey": "Kaeya", "element": "Cryo", "levelShown": "20 / 40", "negative": false}
+{"id": "473", "kind": "character", "name": "", "tab": "constellation", "element": "Cryo", "constellation": 1, "negative": false}
+{"id": "474", "kind": "character", "name": "", "tab": "talents", "element": "Cryo", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "475", "kind": "character", "name": "", "tab": "constellation", "element": "Electro", "constellation": 3, "negative": false}
+{"id": "476", "kind": "character", "name": "Dori", "tab": "attributes", "characterKey": "Dori", "element": "Electro", "levelShown": "20 / 40", "negative": false}
+{"id": "477", "kind": "character", "name": "", "tab": "talents", "element": "Electro", "talentsShown": ["1", "1", "4"], "boosted": [false, false, true], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "478", "kind": "character", "name": "", "tab": "talents", "element": "Electro", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "479", "kind": "character", "name": "Kujou Sara", "tab": "attributes", "characterKey": "KujouSara", "element": "Electro", "levelShown": "20 / 40", "negative": false}
+{"id": "480", "kind": "character", "name": "", "tab": "constellation", "element": "Electro", "constellation": 0, "negative": false}
+{"id": "481", "kind": "character", "name": "Beidou", "tab": "attributes", "characterKey": "Beidou", "element": "Electro", "levelShown": "20 / 40", "negative": false}
+{"id": "482", "kind": "character", "name": "", "tab": "constellation", "element": "Electro", "constellation": 0, "negative": false}
+{"id": "483", "kind": "character", "name": "", "tab": "talents", "element": "Electro", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "484", "kind": "character", "name": "", "tab": "talents", "element": "Electro", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "485", "kind": "character", "name": "", "tab": "constellation", "element": "Electro", "constellation": 0, "negative": false}
+{"id": "486", "kind": "character", "name": "Razor", "tab": "attributes", "characterKey": "Razor", "element": "Electro", "levelShown": "20 / 40", "negative": false}
+{"id": "487", "kind": "character", "name": "", "tab": "constellation", "element": "Electro", "constellation": 0, "negative": false}
+{"id": "488", "kind": "character", "name": "Lisa", "tab": "attributes", "characterKey": "Lisa", "element": "Electro", "levelShown": "20 / 40", "negative": false}
+{"id": "489", "kind": "character", "name": "", "tab": "talents", "element": "Electro", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "490", "kind": "character", "name": "", "tab": "talents", "element": "Dendro", "talentsShown": ["1", "4", "1"], "boosted": [false, true, false], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "491", "kind": "character", "name": "Collei", "tab": "attributes", "characterKey": "Collei", "element": "Dendro", "levelShown": "20 / 40", "negative": false}
+{"id": "492", "kind": "character", "name": "", "tab": "constellation", "element": "Dendro", "constellation": 4, "negative": false}
+{"id": "493", "kind": "character", "name": "", "tab": "talents", "element": "Pyro", "talentsShown": ["1", "1", "1"], "talentBoxes": [[160, 458, 100, 28], [160, 549, 100, 28], [160, 641, 100, 28]], "negative": false}
+{"id": "494", "kind": "character", "name": "", "tab": "constellation", "element": "Pyro", "constellation": 0, "negative": false}
+{"id": "495", "kind": "character", "name": "Yanfei", "tab": "attributes", "characterKey": "Yanfei", "element": "Pyro", "levelShown": "20 / 40", "negative": false}
