@@ -110,8 +110,12 @@ pub struct CharacterScreen {
     pub level: Region,
     /// Constellation tab: node centres, C1 first.
     pub nodes: [(u32, u32); 6],
-    /// Talents tab: `Lv. N` boxes for auto, skill, burst.
+    /// Talents tab: `Lv. N` boxes for auto, skill, burst where a character
+    /// without an alternate sprint and without wrapped names shows them.
+    /// The real boxes are located per screen by [`Self::talent_boxes`].
     pub talents: [Region; 3],
+    /// Column window searched for the white `Lv. N` lines.
+    pub talent_search: Rect,
 }
 
 impl CharacterScreen {
@@ -138,6 +142,48 @@ impl CharacterScreen {
         (img.width(), img.height()) == self.composite_size()
     }
 
+    /// Where the three combat-talent `Lv. N` lines are on this screen: the
+    /// first three bands of white text in the search window, top to bottom
+    /// (talent names are cream, passives and an alternate sprint carry no
+    /// level, so only levels are white). Falls back to the nominal boxes
+    /// when fewer than three bands are found.
+    pub fn talent_boxes(&self, img: &RgbaImage) -> [Region; 3] {
+        let s = self.talent_search;
+        let row_white = |y: u32| -> u32 {
+            (s.x..(s.x + s.w).min(img.width()))
+                .filter(|&x| {
+                    let [r, g, b, _] = img.get_pixel(x, y).0;
+                    r.min(g).min(b) > 200
+                })
+                .count() as u32
+        };
+        let mut bands: Vec<(u32, u32)> = Vec::new();
+        let mut start: Option<u32> = None;
+        for y in s.y..=(s.y + s.h).min(img.height()) {
+            let ink = y < s.y + s.h && y < img.height() && row_white(y) >= 3;
+            match (start, ink) {
+                (None, true) => start = Some(y),
+                (Some(y0), false) => {
+                    if y - y0 >= 6 {
+                        bands.push((y0, y));
+                    }
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        if bands.len() < 3 {
+            return self.talents;
+        }
+        let mut out = self.talents;
+        for (i, (y0, y1)) in bands.iter().take(3).enumerate() {
+            let nominal = self.talents[i];
+            let h = (y1 - y0) + 12;
+            out[i] = Region { rect: Rect::new(nominal.rect.x, y0.saturating_sub(6), nominal.rect.w, h), ..nominal };
+        }
+        out
+    }
+
     /// Identity of a composite for change detection, compared with a
     /// tolerance (see [`crate::detect::within`]): the open tab, then the
     /// bright-pixel count of each text region split into 8 column segments
@@ -147,12 +193,15 @@ impl CharacterScreen {
     /// different name, level or tab moves them by far more.
     pub fn fingerprint(&self, img: &RgbaImage) -> Vec<i64> {
         let tab = self.active_tab(img);
+        // Text is white or cream (low saturation); a bright golden scene
+        // behind it is not, and must not count.
         let segments = |r: Rect, min_channel: u8| -> [i64; 8] {
             let mut seg = [0i64; 8];
             for y in r.y..(r.y + r.h).min(img.height()) {
                 for x in r.x..(r.x + r.w).min(img.width()) {
                     let [rr, g, b, _] = img.get_pixel(x, y).0;
-                    if rr.min(g).min(b) > min_channel {
+                    let (lo, hi) = (rr.min(g).min(b), rr.max(g).max(b));
+                    if lo > min_channel && hi - lo < 90 {
                         seg[((x - r.x) * 8 / r.w.max(1)).min(7) as usize] += 1;
                     }
                 }
@@ -177,7 +226,7 @@ impl CharacterScreen {
         parts.extend(segments(self.header.rect, 120)); // cream header text
         parts.extend(segments(self.name.rect, 200));
         parts.extend(segments(self.level.rect, 200));
-        for t in &self.talents {
+        for t in &self.talent_boxes(img) {
             parts.extend(segments(t.rect, 200));
         }
         if tab == Some(Tab::Constellation) {

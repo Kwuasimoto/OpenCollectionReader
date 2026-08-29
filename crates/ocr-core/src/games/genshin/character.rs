@@ -73,12 +73,13 @@ pub fn read(screen: &CharacterScreen, tab: Tab, text: &CharacterText, composite:
         }
         Tab::Constellation => TabData::Constellation { count: count_constellations(screen, composite) },
         Tab::Talents => {
+            let boxes = screen.talent_boxes(composite);
             let mut shown = [0u8; 3];
             let mut boosted = [false; 3];
             for i in 0..3 {
                 gate(["auto", "skill", "burst"][i], c.talents[i])?;
                 shown[i] = parse_talent(&text.talents[i])?;
-                boosted[i] = is_boosted(screen.talents[i].rect, composite);
+                boosted[i] = is_boosted(boxes[i].rect, composite);
             }
             let base = |i: usize| -> Result<u8, ParseError> {
                 let v = if boosted[i] { shown[i].saturating_sub(3) } else { shown[i] };
@@ -137,8 +138,21 @@ mod tests {
     use crate::ocr::CharacterConfidence;
 
     fn composite(file: &str) -> RgbaImage {
-        let frame = image::open(format!("{}/../../fixtures/screens/{file}", env!("CARGO_MANIFEST_DIR"))).expect("fixture").to_rgba8();
-        GENSHIN.character.composite(&frame)
+        let img = image::open(format!("{}/../../fixtures/screens/{file}", env!("CARGO_MANIFEST_DIR"))).expect("fixture").to_rgba8();
+        if GENSHIN.character.is_composite(&img) { img } else { GENSHIN.character.composite(&img) }
+    }
+
+    #[test]
+    fn talent_levels_are_located_per_screen() {
+        let s = &GENSHIN.character;
+        // Bennett: no alternate sprint, short names — the nominal rows.
+        let b = s.talent_boxes(&composite("character-talents.png"));
+        assert!(b.iter().zip(&s.talents).all(|(got, nominal)| got.rect.y.abs_diff(nominal.rect.y) <= 8), "{b:?}");
+        // Mona: "Illusory Torrent" (no level) sits third, pushing the burst
+        // level to the fourth row.
+        let m = s.talent_boxes(&composite("composite-talents-mona.png"));
+        assert!(m[0].rect.y.abs_diff(612) <= 8 && m[1].rect.y.abs_diff(704) <= 8 && m[2].rect.y.abs_diff(887) <= 8, "{m:?}");
+        assert_eq!([0, 1, 2].map(|i| is_boosted(m[i].rect, &composite("composite-talents-mona.png"))), [false, false, false]);
     }
 
     #[test]
@@ -200,9 +214,11 @@ mod tests {
     fn boosted_talents_are_cyan() {
         let s = &GENSHIN.character;
         let xinyan = composite("character-talents-c6.png");
-        assert_eq!([0, 1, 2].map(|i| is_boosted(s.talents[i].rect, &xinyan)), [false, true, true]);
+        let bx = s.talent_boxes(&xinyan);
+        assert_eq!([0, 1, 2].map(|i| is_boosted(bx[i].rect, &xinyan)), [false, true, true]);
         let bennett = composite("character-talents.png");
-        assert_eq!([0, 1, 2].map(|i| is_boosted(s.talents[i].rect, &bennett)), [false, false, false]);
+        let bb = s.talent_boxes(&bennett);
+        assert_eq!([0, 1, 2].map(|i| is_boosted(bb[i].rect, &bennett)), [false, false, false]);
     }
 
     #[test]

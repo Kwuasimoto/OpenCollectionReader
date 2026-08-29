@@ -241,8 +241,9 @@ pub fn read_character_screen(
     let mut talents: [String; 3] = Default::default();
     let mut talents_c = [1.0f32; 3];
     if tab == Tab::Talents {
+        let boxes = s.talent_boxes(composite);
         for i in 0..3 {
-            let (t, c) = read(s.talents[i])?;
+            let (t, c) = read(boxes[i])?;
             talents[i] = t;
             talents_c[i] = c;
         }

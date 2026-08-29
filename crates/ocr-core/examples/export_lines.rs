@@ -159,12 +159,13 @@ fn export_character_sample(id: &str, row: &Value, panel: &RgbaImage, out: &mut V
         }
         "talents" => {
             let talents = row["talentsShown"].as_array().ok_or("talentsShown missing")?;
+            let boxes = s.talent_boxes(panel);
             for (i, region) in ["talent_auto", "talent_skill", "talent_burst"].into_iter().enumerate() {
                 let n = talents.get(i).and_then(Value::as_str).unwrap_or("").trim();
                 if n.is_empty() {
                     return Err(format!("talentsShown[{i}] empty"));
                 }
-                push(region, s.talents[i], format!("Lv. {n}"));
+                push(region, boxes[i], format!("Lv. {n}"));
             }
         }
         _ => {}

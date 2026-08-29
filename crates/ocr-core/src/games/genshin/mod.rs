@@ -85,6 +85,8 @@ pub static GENSHIN: GameProfile = GameProfile {
             region(200, 699, 100, 28, Ground::Header, Font::Talent),
             region(200, 791, 100, 28, Ground::Header, Font::Talent),
         ],
+        // Icons start at x≈305; the level text is right-aligned at ~295.
+        talent_search: Rect::new(200, 570, 98, 480),
     },
     parse: parse::parse,
     parse_weapon: weapon::parse,

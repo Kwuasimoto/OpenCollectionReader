@@ -170,6 +170,7 @@ pub fn start(
                     drafts: HashMap::new(),
                     last_character_screen: None,
                     character_hold: None,
+                    recorded_screens: Vec::new(),
                     session_count: 0,
                     weapon_session_count: 0,
                     sample_count,
@@ -209,6 +210,9 @@ struct Session {
     /// per-pixel minimum over [`CHARACTER_HOLD_FRAMES`] matching frames
     /// wipes them before reading.
     character_hold: Option<(Vec<i64>, Vec<RgbaImage>)>,
+    /// Fingerprints of character screens recorded this session, so a
+    /// screen that drifts back and forth is saved once.
+    recorded_screens: Vec<Vec<i64>>,
     session_count: usize,
     weapon_session_count: usize,
     sample_count: usize,
@@ -377,7 +381,18 @@ impl Session {
     }
 
     fn read_character_frames(&mut self, frames: Vec<RgbaImage>) {
-        let Some(composite) = darkest_of(frames.iter()) else {
+        // A screen switch fades the column in; frames from before the fade
+        // would blank the minimum, so keep only those that look like the
+        // last one.
+        let Some(last) = frames.last() else {
+            return;
+        };
+        let settled = self.profile.character.fingerprint(last);
+        let keep: Vec<&RgbaImage> = frames
+            .iter()
+            .filter(|f| crate::detect::within(&self.profile.character.fingerprint(f), &settled, CHARACTER_TOLERANCE))
+            .collect();
+        let Some(composite) = darkest_of(keep.into_iter()) else {
             return;
         };
         let Some(tab) = self.profile.character.active_tab(&composite) else {
@@ -404,7 +419,11 @@ impl Session {
             return;
         }
         self.last_character_screen = Some(signature);
-        self.record_sample(&composite);
+        let print = self.profile.character.fingerprint(&composite);
+        if !self.recorded_screens.iter().any(|seen| crate::detect::within(seen, &print, CHARACTER_TOLERANCE)) {
+            self.recorded_screens.push(print);
+            self.record_sample(&composite);
+        }
         log::debug!("character {tab:?} text: {text:?}");
         let reading = match (self.profile.read_character)(&self.profile.character, tab, &text, &composite) {
             Ok(reading) => reading,
