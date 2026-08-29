@@ -7,7 +7,8 @@ exported ONNX file in-process with `tract`.
 ## Data
 
 Collect panels in the app: tick **Record panels for training** on the Scan
-tab, press Start and click through your artifacts. Then label them on the
+tab, press Start and click through your artifacts, weapons, or a character's
+Attributes / Constellation / Talents tabs. Then label them on the
 **Review** tab — the current model pre-fills every field, you correct and
 press *Save & next* (or *Not an artifact* for weapons, gadgets, map cards).
 Labels go to `labels.jsonl` next to the recorded PNGs. Move the reviewed

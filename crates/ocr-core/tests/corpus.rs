@@ -5,8 +5,9 @@
 //!   OCR_ENGINE=windows cargo test -p ocr-core --test corpus -- --nocapture
 
 use ocr_core::model::{Artifact, Substat, Weapon};
-use ocr_core::ocr::{TextRecognizer, read_panel, read_weapon_panel};
-use ocr_core::{GENSHIN, parse, weapon};
+use ocr_core::ocr::{TextRecognizer, read_character_screen, read_panel, read_weapon_panel};
+use ocr_core::profile::{Tab, TabData};
+use ocr_core::{GENSHIN, character, parse, weapon};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -64,12 +65,42 @@ fn corpus_accuracy() {
     let mut failures: Vec<String> = Vec::new();
     let (mut weapon_total, mut weapon_perfect) = (0u32, 0u32);
     let mut weapon_failures: Vec<String> = Vec::new();
+    let (mut char_total, mut char_perfect) = (0u32, 0u32);
+    let mut char_failures: Vec<String> = Vec::new();
 
     for line in labels.lines().filter(|l| !l.trim().is_empty()) {
         let row: Value = serde_json::from_str(line).unwrap();
         let id = row["id"].as_str().unwrap();
         let n: u32 = id.parse().unwrap();
         if (split == "even" && n % 2 == 1) || (split == "odd" && n % 2 == 0) {
+            continue;
+        }
+        if row["kind"].as_str() == Some("character") {
+            char_total += 1;
+            let composite = image::open(format!("{root}/{id}.png")).unwrap().to_rgba8();
+            let tab: Tab = serde_json::from_value(row["tab"].clone()).unwrap();
+            let expected_key = row["characterKey"].as_str().unwrap_or("");
+            let expected = match tab {
+                Tab::Attributes => {
+                    let (level, ascension) = weapon::parse_level(row["levelShown"].as_str().unwrap_or("")).unwrap();
+                    TabData::Attributes { level, ascension }
+                }
+                Tab::Constellation => TabData::Constellation { count: row["constellation"].as_u64().unwrap() as u8 },
+                Tab::Talents => {
+                    let shown: Vec<u8> = row["talentsShown"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().trim().parse().unwrap()).collect();
+                    let boosted: Vec<bool> = row["boosted"].as_array().map(|a| a.iter().map(|b| b.as_bool().unwrap()).collect()).unwrap_or(vec![false; 3]);
+                    let base = |i: usize| shown[i] - if boosted[i] { 3 } else { 0 };
+                    TabData::Talents { auto: base(0), skill: base(1), burst: base(2), boosted: [boosted[0], boosted[1], boosted[2]] }
+                }
+            };
+            match read_character_screen(recognizer.as_ref(), &GENSHIN, tab, &composite) {
+                Err(e) => char_failures.push(format!("{id}: ocr error {e}")),
+                Ok(text) => match character::read(&GENSHIN.character, tab, &text, &composite) {
+                    Ok(got) if got.who.key == expected_key && got.data == expected => char_perfect += 1,
+                    Ok(got) => char_failures.push(format!("{id}: got {} {:?}\n      expected {expected_key} {expected:?}", got.who.key, got.data)),
+                    Err(e) => char_failures.push(format!("{id}: {e}\n      text: {text:?}")),
+                },
+            }
             continue;
         }
         if row["kind"].as_str() == Some("weapon") {
@@ -150,6 +181,12 @@ fn corpus_accuracy() {
     if weapon_total > 0 {
         println!("== weapons: {weapon_perfect}/{weapon_total} perfect");
         for f in &weapon_failures {
+            println!("  {f}");
+        }
+    }
+    if char_total > 0 {
+        println!("== character tabs: {char_perfect}/{char_total} perfect");
+        for f in &char_failures {
             println!("  {f}");
         }
     }

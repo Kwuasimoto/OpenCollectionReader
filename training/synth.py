@@ -39,6 +39,7 @@ STATS = {
 SUBSTAT_LABELS = ["HP", "ATK", "DEF", "Elemental Mastery", "Energy Recharge", "CRIT Rate", "CRIT DMG"]
 SLOTS = ["Flower of Life", "Plume of Death", "Sands of Eon", "Goblet of Eonothem", "Circlet of Logos"]
 WEAPON_TYPES = ["Sword", "Claymore", "Polearm", "Bow", "Catalyst"]
+ELEMENTS = ["Anemo", "Geo", "Electro", "Dendro", "Hydro", "Pyro", "Cryo"]
 LEVEL_CAPS = [20, 40, 50, 60, 70, 80, 90]
 
 
@@ -208,6 +209,20 @@ def generate(font_path: str, count: int, seed: int) -> list[tuple[Image.Image, s
     for _ in range(int(count * 0.03)):
         text = percent_value(rng) if rng.random() < 0.7 else flat_value(rng, False)
         add("Mid", r.line(text, 20, 32), text)
+
+    # Character screen: header `Element / Name`, `Level n / cap` with a dim
+    # cap, `Lv. n` talent lines. ~9% on top.
+    for _ in range(int(count * 0.03)):
+        text = f"{rng.choice(ELEMENTS)} / {rng.choice(characters)}"
+        add("CharName", r.line(text, 26, 62, x0=8), text)
+    for _ in range(int(count * 0.03)):
+        cap = rng.choice(LEVEL_CAPS)
+        level = cap if rng.random() < 0.5 else rng.randint(1, cap)
+        text = f"Level {level} / {cap}"
+        add("CharLevel", r.line(text, 24, 40, x0=4, dim_from=text.index("/")), text)
+    for _ in range(int(count * 0.03)):
+        text = f"Lv. {rng.randint(1, 13)}"
+        add("Talent", r.line(text, 15, 28, x0=40), text)
     return out
 
 

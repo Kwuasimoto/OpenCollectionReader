@@ -102,16 +102,16 @@ fn main() {
         if row["negative"].as_bool().unwrap_or(false) {
             continue;
         }
-        let is_weapon = row["kind"].as_str() == Some("weapon");
-        if row["artifact"].is_null() && !is_weapon {
+        let kind = row["kind"].as_str().unwrap_or("artifact");
+        if row["artifact"].is_null() && kind == "artifact" {
             continue;
         }
         let id = row["id"].as_str().unwrap().to_string();
         let panel = image::open(format!("fixtures/samples/{id}.png")).unwrap().to_rgba8();
-        let exported = if is_weapon {
-            export_weapon_sample(&id, &row, &panel, &mut lines)
-        } else {
-            export_sample(&id, &row, &panel, &mut lines)
+        let exported = match kind {
+            "weapon" => export_weapon_sample(&id, &row, &panel, &mut lines),
+            "character" => export_character_sample(&id, &row, &panel, &mut lines),
+            _ => export_sample(&id, &row, &panel, &mut lines),
         };
         match exported {
             Ok(()) => {}
@@ -134,6 +134,42 @@ fn main() {
         }
     }
     coverage(&lines);
+}
+
+/// Character composites: the header on every tab, plus the tab's own
+/// lines rebuilt from the shown strings in the label.
+fn export_character_sample(id: &str, row: &Value, panel: &RgbaImage, out: &mut Vec<Line>) -> Result<(), String> {
+    let s = &GENSHIN.character;
+    let mut push = |region: &'static str, r: Region, text: String| {
+        let (img, _) = prepare(r, &crop(panel, r));
+        out.push(Line { id: id.to_string(), region, font: r.font, text, img });
+    };
+    let shown = |k: &str| row[k].as_str().unwrap_or("").trim().to_string();
+    let header = shown("name");
+    if !header.contains('/') {
+        return Err(format!("header {header:?} is not `Element / Name`"));
+    }
+    push("header", s.header, header.clone());
+    match row["tab"].as_str().ok_or("tab missing")? {
+        "attributes" => {
+            // The column repeats the name (the player's own for the Traveler).
+            let name = header.split('/').nth(1).unwrap_or("").trim().to_string();
+            push("name", s.name, name);
+            push("level", s.level, format!("Level {}", shown("levelShown")));
+        }
+        "talents" => {
+            let talents = row["talentsShown"].as_array().ok_or("talentsShown missing")?;
+            for (i, region) in ["talent_auto", "talent_skill", "talent_burst"].into_iter().enumerate() {
+                let n = talents.get(i).and_then(Value::as_str).unwrap_or("").trim();
+                if n.is_empty() {
+                    return Err(format!("talentsShown[{i}] empty"));
+                }
+                push(region, s.talents[i], format!("Lv. {n}"));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Weapon labels carry the shown strings (`name`, `baseAtk`, secondary
@@ -362,6 +398,12 @@ fn coverage(lines: &[Line]) {
     need.entry(Font::Slot).or_default().extend(vocab::SLOTS.iter().flat_map(|(d, _)| chars(d)));
     need.entry(Font::Big).or_default().extend("0123456789.%,".chars());
     need.entry(Font::Level).or_default().extend("+0123456789".chars());
+    let char_header = need.entry(Font::CharName).or_default();
+    char_header.extend("/".chars());
+    char_header.extend(ocr_core::character::ELEMENTS.iter().flat_map(|e| chars(e)));
+    char_header.extend(vocab::CHARACTER_KEYS.iter().flat_map(|k| chars(k)));
+    need.entry(Font::CharLevel).or_default().extend("Level/0123456789".chars());
+    need.entry(Font::Talent).or_default().extend("Lv.0123456789".chars());
 
     println!("\n== coverage per font (lines, characters seen, missing):");
     for (font, required) in &need {

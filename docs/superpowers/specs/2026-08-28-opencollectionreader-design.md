@@ -204,6 +204,17 @@ substats with an unactivated flag). *Save & next* writes the label to
 *Not an artifact* records a negative. `scripts/adopt-samples.py` moves a
 reviewed set into `fixtures/samples` / `fixtures/negatives`.
 
+**Characters** (scan and record, same Start button): the capture also
+delivers two strips of the character screen (header + tab labels, right
+column) stacked into one 520×1340 composite. The detector accepts a
+composite when the header holds text and exactly one of Attributes /
+Constellation / Talents glows. Attributes → key (element + name; unknown
+name = `Traveler<Element>`), level and ascension from `Level n / cap`;
+Constellation → lit nodes (bright ring); Talents → three `Lv. n`, cyan =
+C3/C5 boost, minus 3. One entry per character is written once all three
+tabs were seen; re-visiting a tab updates it. Composites are recorded and
+reviewed like panels (kind `character`, one label per tab).
+
 **Log**: the log pane full-height, with "Log test" and "Log folder".
 
 Always-on-top is a toggle in the header.
