@@ -150,6 +150,9 @@ mod tests {
         let blank = RgbaImage::from_pixel(520, 1340, image::Rgba([20, 20, 20, 255]));
         assert!(!s.settled(Tab::Attributes, &blank));
         assert!(!s.settled(Tab::Talents, &blank));
+        assert!(s.settled(Tab::Constellation, &composite("character-constellation.png")));
+        assert!(!s.settled(Tab::Constellation, &composite("composite-constellation-fading.png")), "a fading panel is not settled");
+        assert!(!s.settled(Tab::Constellation, &composite("composite-constellation-animating.png")), "nodes still animating in");
     }
 
     #[test]

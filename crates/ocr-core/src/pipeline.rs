@@ -399,7 +399,11 @@ impl Session {
             return;
         };
         if !self.profile.character.settled(tab, &composite) {
-            log::debug!("character {tab:?}: content not on screen yet, skipping");
+            // Still animating in. Forget it, so the finished screen — which
+            // may differ from this frame by less than the drift tolerance —
+            // is emitted again and read then.
+            log::debug!("character {tab:?}: content not on screen yet, waiting");
+            self.character_detector.reset();
             return;
         }
         let started = Instant::now();

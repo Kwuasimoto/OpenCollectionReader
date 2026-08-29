@@ -162,7 +162,27 @@ impl CharacterScreen {
                 white >= 150
             }
             Tab::Talents => self.talent_bands(img).len() >= 3,
-            Tab::Constellation => true,
+            // Every node carries a white glyph (icon or padlock); while the
+            // panel fades in they are dim.
+            Tab::Constellation => {
+                let glyph_white: u32 = self
+                    .nodes
+                    .iter()
+                    .map(|&(cx, cy)| {
+                        let mut n = 0u32;
+                        for y in cy.saturating_sub(10)..(cy + 10).min(img.height()) {
+                            for x in cx.saturating_sub(10)..(cx + 10).min(img.width()) {
+                                let [r, g, b, _] = img.get_pixel(x, y).0;
+                                if r.min(g).min(b) > 200 {
+                                    n += 1;
+                                }
+                            }
+                        }
+                        n
+                    })
+                    .sum();
+                glyph_white >= 120
+            }
         }
     }
 
