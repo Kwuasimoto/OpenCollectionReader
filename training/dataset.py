@@ -74,6 +74,14 @@ def augment(img: Image.Image, rng: random.Random) -> Image.Image:
     canvas.paste(resized, (dx, dy))
     if rng.random() < 0.3:
         canvas = canvas.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.3, 0.8)))
+    if rng.random() < 0.3:
+        # Sparkles: the character screen scatters bright particles behind
+        # its text; after normalization they are small dark specks.
+        from PIL import ImageDraw
+        d = ImageDraw.Draw(canvas)
+        for _ in range(rng.randint(1, 8)):
+            x, y, r = rng.randint(0, INPUT_W - 1), rng.randint(0, INPUT_H - 1), rng.randint(0, 1)
+            d.ellipse((x - r, y - r, x + r, y + r), fill=rng.randint(0, 90))
     arr = np.asarray(canvas, dtype=np.float32)
     contrast = rng.uniform(0.85, 1.15)
     brightness = rng.uniform(-15, 15)

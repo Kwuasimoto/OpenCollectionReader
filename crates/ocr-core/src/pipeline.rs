@@ -164,6 +164,7 @@ pub fn start(
                     character_detector: Detector::for_characters(profile),
                     drafts: HashMap::new(),
                     last_character_screen: None,
+                    recent_composites: Vec::new(),
                     session_count: 0,
                     weapon_session_count: 0,
                     sample_count,
@@ -198,6 +199,10 @@ struct Session {
     /// Tab + text of the last character screen read, so a fingerprint
     /// wobble on an unchanged screen costs nothing.
     last_character_screen: Option<String>,
+    /// The last few composites with their fingerprints. Sparkles drift
+    /// between frames while text stays put, so the per-pixel minimum over
+    /// the frames that matched wipes them before reading.
+    recent_composites: Vec<(u64, RgbaImage)>,
     session_count: usize,
     weapon_session_count: usize,
     sample_count: usize,
@@ -346,9 +351,15 @@ impl Session {
     }
 
     fn on_character_screen(&mut self, sample: RgbaImage) {
+        let fingerprint = self.profile.character.fingerprint(&sample);
+        self.recent_composites.push((fingerprint, sample.clone()));
+        if self.recent_composites.len() > 3 {
+            self.recent_composites.remove(0);
+        }
         let Some(composite) = self.character_detector.observe(&sample) else {
             return;
         };
+        let composite = darkest_of(self.recent_composites.iter().filter(|(f, _)| *f == fingerprint).map(|(_, img)| img)).unwrap_or(composite);
         let Some(tab) = self.profile.character.active_tab(&composite) else {
             return;
         };
@@ -501,6 +512,23 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
         sleep_unless_stopped(&stop, RETRY_DELAY);
     }
     lock(&session).set_state(State::Stopped, "Stopped");
+}
+
+/// Per-pixel minimum over same-sized frames: bright particles that move
+/// between frames vanish, static text on the dark screen survives.
+fn darkest_of<'a>(mut frames: impl Iterator<Item = &'a RgbaImage>) -> Option<RgbaImage> {
+    let mut out = frames.next()?.clone();
+    for frame in frames {
+        if frame.dimensions() != out.dimensions() {
+            continue;
+        }
+        for (dst, src) in out.pixels_mut().zip(frame.pixels()) {
+            for c in 0..3 {
+                dst.0[c] = dst.0[c].min(src.0[c]);
+            }
+        }
+    }
+    Some(out)
 }
 
 fn sleep_unless_stopped(stop: &AtomicBool, total: Duration) {
