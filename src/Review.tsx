@@ -93,14 +93,17 @@ function characterFormFrom(draft: SampleDraft, label: Label | null): CharacterFo
     f.boosted = label.boosted ?? [false, false, false];
     return f;
   }
+  // Every tab's fields are pre-filled from the model, so the reviewer can
+  // correct a misjudged tab and still start from a draft.
   if (r?.data.tab === "attributes") f.levelShown = `${r.data.level} / ${LEVEL_CAPS[r.data.ascension]}`;
   else if (t) f.levelShown = t.level.match(/(\d+)\s*\/\s*(\d+)/)?.slice(1, 3).join(" / ") ?? "";
   if (r?.data.tab === "constellation") f.constellation = String(r.data.count);
+  else if (draft.constellation !== null) f.constellation = String(draft.constellation);
   if (r?.data.tab === "talents") {
     const d = r.data;
     f.boosted = d.boosted;
     f.talentsShown = [d.auto + (d.boosted[0] ? 3 : 0), d.skill + (d.boosted[1] ? 3 : 0), d.burst + (d.boosted[2] ? 3 : 0)].map(String) as [string, string, string];
-  } else if (t && f.tab === "talents") {
+  } else if (t) {
     f.talentsShown = t.talents.map((s) => s.match(/(\d+)\s*$/)?.[1] ?? "") as [string, string, string];
   }
   return f;
@@ -438,7 +441,19 @@ export function Review() {
         <button onClick={() => goto(index + 1)} disabled={index >= list.length - 1 || busy} className={button}>
           Next ▶
         </button>
-        <span className="ml-auto text-xs text-neutral-500">
+        <label className="ml-auto flex items-center gap-1 text-xs text-neutral-500">
+          go to #
+          <input
+            className={`${field} w-16 font-mono`}
+            placeholder={current?.id ?? ""}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              const i = list.findIndex((s) => s.id === (e.target as HTMLInputElement).value.trim().padStart(3, "0"));
+              if (i >= 0) goto(i);
+            }}
+          />
+        </label>
+        <span className="text-xs text-neutral-500">
           {current?.labeled ? (current.negative ? "labeled: not an item" : "labeled") : "unlabeled"}
         </span>
       </div>
@@ -462,7 +477,7 @@ export function Review() {
               </label>
             ))}
             <span className="text-xs text-neutral-500">
-              {draft ? (draft.kind ? `detected: ${draft.kind}` : "detected: unknown") : ""}
+              {draft ? (draft.kind ? `detected: ${draft.kind}${draft.tab ? ` · ${draft.tab}` : draft.kind === "character" ? " · no tab glow" : ""}` : "detected: unknown") : ""}
             </span>
           </div>
 

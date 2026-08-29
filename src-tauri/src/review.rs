@@ -147,11 +147,13 @@ pub struct SampleDraft {
     /// Composites are `Kind::Character` by their size.
     pub kind: Option<Kind>,
     pub rarity: u8,
-    /// Character screens only: the open tab, the model's reading of it and
-    /// the parsed result.
+    /// Character screens only: the tab the glow says is open, the model's
+    /// reading of every region (so the reviewer can pick another tab), the
+    /// parsed result for the detected tab, and the ring count regardless.
     pub tab: Option<Tab>,
     pub character_text: Option<CharacterText>,
     pub reading: Option<Reading>,
+    pub constellation: Option<u8>,
     /// What the model read with the artifact regions (Bag panels; empty
     /// for character screens; its `slot` decides the kind).
     pub text: PanelText,
@@ -181,24 +183,29 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
     let image = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
     if GENSHIN.character.is_composite(&panel) {
         let tab = GENSHIN.character.active_tab(&panel);
-        let (character_text, reading, error) = match tab {
-            Some(tab) => {
-                let ct = read_character_screen(rec.as_ref(), &GENSHIN, tab, &panel).map_err(|e| e.to_string())?;
-                match (GENSHIN.read_character)(&GENSHIN.character, tab, &ct, &panel) {
-                    Ok(r) => (Some(ct), Some(r), None),
-                    Err(e) => (Some(ct), None, Some(e.to_string())),
-                }
-            }
-            None => (None, None, Some("no data tab is open on this screen".to_string())),
+        // Read the Attributes and Talents regions both, whatever tab is
+        // open: the reviewer may decide the glow was misjudged.
+        let mut ct = read_character_screen(rec.as_ref(), &GENSHIN, Tab::Attributes, &panel).map_err(|e| e.to_string())?;
+        let talents = read_character_screen(rec.as_ref(), &GENSHIN, Tab::Talents, &panel).map_err(|e| e.to_string())?;
+        ct.talents = talents.talents;
+        ct.confidence.talents = talents.confidence.talents;
+        let (reading, error) = match tab {
+            Some(tab) => match (GENSHIN.read_character)(&GENSHIN.character, tab, &ct, &panel) {
+                Ok(r) => (Some(r), None),
+                Err(e) => (None, Some(e.to_string())),
+            },
+            None => (None, Some("no data tab is open on this screen".to_string())),
         };
+        let constellation = Some(character::count_constellations(&GENSHIN.character, &panel));
         return Ok(SampleDraft {
             id,
             image,
             kind: Some(Kind::Character),
             rarity: 0,
             tab,
-            character_text,
+            character_text: Some(ct),
             reading,
+            constellation,
             text: empty_panel_text(),
             artifact: None,
             weapon_text: None,
@@ -235,6 +242,7 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
         tab: None,
         character_text: None,
         reading: None,
+        constellation: None,
         text,
         artifact,
         weapon_text,

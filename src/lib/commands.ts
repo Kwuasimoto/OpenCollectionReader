@@ -91,6 +91,8 @@ export type SampleDraft = {
   tab: Tab | null;
   characterText: CharacterText | null;
   reading: Reading | null;
+  /** Ring count of the six nodes, whatever tab is open. */
+  constellation: number | null;
   text: PanelText;
   artifact: import("./events").Artifact | null;
   weaponText: WeaponText | null;
