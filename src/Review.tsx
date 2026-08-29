@@ -88,7 +88,7 @@ function characterFormFrom(draft: SampleDraft, label: Label | null): CharacterFo
   f.tab = label?.tab ?? draft.tab ?? "attributes";
   f.name = label?.name ?? (f.tab === "attributes" ? (t?.name ?? "") : "");
   f.element = label?.element ?? draft.element ?? "";
-  f.key = label?.characterKey ?? r?.who?.key ?? "";
+  f.key = label?.characterKey ?? r?.who?.key ?? draft.identity?.key ?? "";
   if (label) {
     f.levelShown = label.levelShown ?? "";
     f.constellation = String(label.constellation ?? 0);
@@ -99,7 +99,11 @@ function characterFormFrom(draft: SampleDraft, label: Label | null): CharacterFo
   // Every tab's fields are pre-filled from the model, so the reviewer can
   // correct a misjudged tab and still start from a draft.
   if (r?.data.tab === "attributes") f.levelShown = `${r.data.level} / ${LEVEL_CAPS[r.data.ascension]}`;
-  else if (t) f.levelShown = t.level.match(/(\d+)\s*\/\s*(\d+)/)?.slice(1, 3).join(" / ") ?? "";
+  else if (t) {
+    // The dim "/" is the one thing the model drops; two numbers are enough.
+    const m = t.level.match(/(\d+)\D+(\d+)/);
+    f.levelShown = m ? `${m[1]} / ${m[2]}` : "";
+  }
   if (r?.data.tab === "constellation") f.constellation = String(r.data.count);
   else if (draft.constellation !== null) f.constellation = String(draft.constellation);
   if (r?.data.tab === "talents") {
@@ -200,6 +204,18 @@ function weaponFormFrom(draft: SampleDraft, label: Label | null): WeaponForm {
   const shown = (label?.weapon ?? draft.weapon) ? `${w!.level}/${LEVEL_CAPS[w!.ascension]}` : (t?.level.match(/(\d+)\s*\/\s*(\d+)/)?.slice(1, 3).join("/") ?? "");
   f.levelShown = shown;
   return f;
+}
+
+/** The column name → GOOD key: exact or fuzzy match on the vocabulary, else the elemental Traveler. */
+function snapCharacter(name: string, element: string, characters: string[]): string {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const n = norm(name);
+  if (!n) return "";
+  const exact = characters.find((k) => norm(k) === n);
+  if (exact) return exact;
+  const close = characters.find((k) => norm(k).startsWith(n) || n.startsWith(norm(k)) || (n.length >= 4 && norm(k).includes(n)));
+  if (close) return close;
+  return element ? `Traveler${element}` : "";
 }
 
 /** `60/60` → { level, ascension } or null when it is not a valid badge. */
@@ -525,7 +541,13 @@ export function Review() {
                 {characterForm.tab === "attributes" ? (
                   <label className={labelCls}>
                     Name (as shown in the column)
-                    <input value={characterForm.name} onChange={(e) => setCharacterForm({ ...characterForm, name: e.target.value })} className={`${field} mt-1 w-full`} />
+                    <input
+                      value={characterForm.name}
+                      onChange={(e) =>
+                        setCharacterForm({ ...characterForm, name: e.target.value, key: snapCharacter(e.target.value, characterForm.element, vocab?.characters ?? []) })
+                      }
+                      className={`${field} mt-1 w-full`}
+                    />
                   </label>
                 ) : (
                   <div className={`${labelCls} self-end pb-2`}>name only on Attributes</div>

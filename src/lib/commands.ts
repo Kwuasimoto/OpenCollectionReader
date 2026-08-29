@@ -100,6 +100,8 @@ export type SampleDraft = {
   constellation: number | null;
   /** Element from the badge colour. */
   element: string | null;
+  /** Column name snapped to a key, or Traveler<Element>; Attributes only. */
+  identity: { key: string; display: string; element: string } | null;
   text: PanelText;
   artifact: import("./events").Artifact | null;
   weaponText: WeaponText | null;

@@ -163,6 +163,9 @@ pub struct SampleDraft {
     pub constellation: Option<u8>,
     /// Element from the badge colour.
     pub element: Option<String>,
+    /// The column name snapped to a character key (or `Traveler<Element>`),
+    /// independent of whether the level parsed.
+    pub identity: Option<ocr_core::profile::Identity>,
     /// What the model read with the artifact regions (Bag panels; empty
     /// for character screens; its `slot` decides the kind).
     pub text: PanelText,
@@ -207,6 +210,7 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
         };
         let constellation = Some(character::count_constellations(&GENSHIN.character, &panel));
         let element = GENSHIN.character.element(&panel).map(str::to_string);
+        let identity = (tab == Some(Tab::Attributes)).then(|| character::identify(&GENSHIN.character, &ct.name, &panel).ok()).flatten();
         return Ok(SampleDraft {
             id,
             image,
@@ -217,6 +221,7 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
             reading,
             constellation,
             element,
+            identity,
             text: empty_panel_text(),
             artifact: None,
             weapon_text: None,
@@ -255,6 +260,7 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
         reading: None,
         constellation: None,
         element: None,
+        identity: None,
         text,
         artifact,
         weapon_text,
