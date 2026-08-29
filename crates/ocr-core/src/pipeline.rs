@@ -5,7 +5,7 @@ use crate::capture::{self, CaptureError, FrameSink};
 use crate::detect::Detector;
 use crate::model::{Artifact, Character, Talent, Weapon};
 use crate::ocr::{self, PanelText, TextRecognizer};
-use crate::profile::{GameProfile, Kind, TabData};
+use crate::profile::{GameProfile, Kind, Tab, TabData};
 use crate::store::{Store, Upsert};
 use image::RgbaImage;
 use serde::Serialize;
@@ -20,6 +20,11 @@ use thiserror::Error;
 /// Panel samples per second come from this; recognition only runs on change.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
+/// Matching frames gathered before a character screen is read (600 ms at
+/// the sample rate): slow sparkles need that long to move off a pixel.
+const CHARACTER_HOLD_FRAMES: usize = 6;
+/// Fingerprint drift that still counts as the same character screen.
+const CHARACTER_TOLERANCE: i64 = 40;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -164,7 +169,7 @@ pub fn start(
                     character_detector: Detector::for_characters(profile),
                     drafts: HashMap::new(),
                     last_character_screen: None,
-                    recent_composites: Vec::new(),
+                    character_hold: None,
                     session_count: 0,
                     weapon_session_count: 0,
                     sample_count,
@@ -199,10 +204,11 @@ struct Session {
     /// Tab + text of the last character screen read, so a fingerprint
     /// wobble on an unchanged screen costs nothing.
     last_character_screen: Option<String>,
-    /// The last few composites with their fingerprints. Sparkles drift
-    /// between frames while text stays put, so the per-pixel minimum over
-    /// the frames that matched wipes them before reading.
-    recent_composites: Vec<(Vec<i64>, RgbaImage)>,
+    /// Frames of the character screen being held before it is read.
+    /// Sparkles drift between frames while text stays put, so the
+    /// per-pixel minimum over [`CHARACTER_HOLD_FRAMES`] matching frames
+    /// wipes them before reading.
+    character_hold: Option<(Vec<i64>, Vec<RgbaImage>)>,
     session_count: usize,
     weapon_session_count: usize,
     sample_count: usize,
@@ -352,17 +358,28 @@ impl Session {
 
     fn on_character_screen(&mut self, sample: RgbaImage) {
         let fingerprint = self.profile.character.fingerprint(&sample);
-        self.recent_composites.push((fingerprint.clone(), sample.clone()));
-        if self.recent_composites.len() > 3 {
-            self.recent_composites.remove(0);
+        if let Some((held, frames)) = &mut self.character_hold {
+            if crate::detect::within(held, &fingerprint, CHARACTER_TOLERANCE) {
+                frames.push(sample);
+                if frames.len() < CHARACTER_HOLD_FRAMES {
+                    return;
+                }
+                let (_, frames) = self.character_hold.take().expect("hold present");
+                return self.read_character_frames(frames);
+            }
+            // The screen changed: read what was gathered, then watch the new one.
+            let (_, frames) = self.character_hold.take().expect("hold present");
+            self.read_character_frames(frames);
         }
-        let Some(composite) = self.character_detector.observe(&sample) else {
+        if self.character_detector.observe(&sample).is_some() {
+            self.character_hold = Some((fingerprint, vec![sample]));
+        }
+    }
+
+    fn read_character_frames(&mut self, frames: Vec<RgbaImage>) {
+        let Some(composite) = darkest_of(frames.iter()) else {
             return;
         };
-        let composite = darkest_of(
-            self.recent_composites.iter().filter(|(f, _)| crate::detect::within(f, &fingerprint, 40)).map(|(_, img)| img),
-        )
-        .unwrap_or(composite);
         let Some(tab) = self.profile.character.active_tab(&composite) else {
             return;
         };
@@ -371,7 +388,18 @@ impl Session {
             Ok(text) => text,
             Err(e) => return self.reject(format!("ocr: {e}"), &composite),
         };
-        let signature = format!("{tab:?}|{}|{}|{}|{:?}", text.header, text.name, text.level, text.talents);
+        // Sameness is judged on what a reading would mean, not on raw
+        // text: the small header is read with noise while untrained, and
+        // that must not turn one screen into ten samples.
+        let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+        let who = crate::games::genshin::character::parse_header(&text.header)
+            .map(|id| id.key)
+            .unwrap_or_else(|_| text.header.chars().filter(char::is_ascii_alphabetic).take(6).collect());
+        let signature = match tab {
+            Tab::Attributes => format!("{tab:?}|{}|{}", text.name.trim(), digits(&text.level)),
+            Tab::Constellation => format!("{tab:?}|{who}"),
+            Tab::Talents => format!("{tab:?}|{who}|{}", text.talents.iter().map(|t| digits(t)).collect::<Vec<_>>().join(",")),
+        };
         if self.last_character_screen.as_deref() == Some(signature.as_str()) {
             return;
         }
