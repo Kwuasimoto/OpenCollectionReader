@@ -32,6 +32,9 @@ def main() -> None:
     existing = [int(p.stem) for p in SAMPLES.glob("*.png") if p.stem.isdigit()]
     next_id = max(existing, default=-1) + 1
     adopted, negatives, missing = 0, 0, 0
+    if not labels:
+        print("labels.jsonl is empty; nothing to adopt")
+        return
     corpus_labels = SAMPLES / "labels.jsonl"
     with corpus_labels.open("a", encoding="utf-8", newline="\n") as out:
         for label in labels:
@@ -39,10 +42,15 @@ def main() -> None:
             if not png.exists():
                 missing += 1
                 continue
-            if label.get("negative") or not (label.get("artifact") or label.get("weapon")):
+            has_item = label.get("artifact") or label.get("weapon") or label.get("kind") == "character"
+            if label.get("negative"):
                 NEGATIVES.mkdir(exist_ok=True)
                 shutil.move(str(png), NEGATIVES / f"app-{label['id']}.png")
                 negatives += 1
+                continue
+            if not has_item:
+                print(f"  {label['id']}: label has no item and is not marked negative — left in place")
+                missing += 1
                 continue
             new_id = f"{next_id:03}"
             shutil.move(str(png), SAMPLES / f"{new_id}.png")
@@ -50,8 +58,11 @@ def main() -> None:
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
             next_id += 1
             adopted += 1
-    labels_path.unlink()
-    print(f"adopted {adopted} labeled panels into fixtures/samples, {negatives} negatives, {missing} labels without a PNG")
+    # Never destroy review work: the consumed label file is kept beside the
+    # folder under a dated name until the next adoption.
+    stamp = __import__("datetime").datetime.now().strftime("%Y%m%d-%H%M%S")
+    labels_path.rename(src / f"labels.adopted-{stamp}.jsonl")
+    print(f"adopted {adopted} labeled panels into fixtures/samples, {negatives} negatives, {missing} skipped")
     print("next: cargo run -p ocr-core --example export_lines, then retrain (training/README.md)")
 
 
