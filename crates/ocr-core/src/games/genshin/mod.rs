@@ -2,12 +2,13 @@
 //!
 //! Geometry measured from live captures (see the spec's Layout section).
 
+pub mod character;
 pub mod parse;
 pub mod vocab;
 pub mod weapon;
 
 use crate::layout::{Font, Ground, Rect, Region};
-use crate::profile::{GameProfile, Kind, Regions, WeaponRegions};
+use crate::profile::{CharacterScreen, GameProfile, Kind, Regions, Tab, WeaponRegions};
 
 /// Artifact slots and weapon types never collide, so the second header
 /// line alone says which parser owns the panel.
@@ -66,7 +67,26 @@ pub static GENSHIN: GameProfile = GameProfile {
     // Produced by training/train.py (see training/README.md).
     model: include_bytes!("../../../../../models/genshin.onnx"),
     charset: include_str!("../../../../../models/genshin.charset.txt"),
+    // Character screen, measured on fixtures/screens/character-*.png. The
+    // composite stacks the left strip (0,0)-(480,540) over the right column
+    // (1400,100)-(1920,900): column points shift by (-1400, +440).
+    character: CharacterScreen {
+        left: Rect::new(0, 0, 480, 540),
+        column: Rect::new(1400, 100, 520, 800),
+        header: region(125, 20, 355, 62, Ground::Header, Font::CharName),
+        tab_x_range: (100, 480),
+        tabs: [(Tab::Attributes, 155), (Tab::Constellation, 363), (Tab::Talents, 433)],
+        name: region(62, 568, 340, 42, Ground::Header, Font::CharName),
+        level: region(62, 645, 340, 40, Ground::Header, Font::CharLevel),
+        nodes: [(120, 718), (172, 828), (210, 938), (208, 1050), (173, 1160), (100, 1272)],
+        talents: [
+            region(200, 608, 100, 28, Ground::Header, Font::Talent),
+            region(200, 699, 100, 28, Ground::Header, Font::Talent),
+            region(200, 791, 100, 28, Ground::Header, Font::Talent),
+        ],
+    },
     parse: parse::parse,
     parse_weapon: weapon::parse,
+    read_character: character::read,
     kind_of,
 };

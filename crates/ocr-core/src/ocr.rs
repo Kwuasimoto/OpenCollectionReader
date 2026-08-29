@@ -190,6 +190,72 @@ pub fn read_weapon_panel(ocr: &dyn TextRecognizer, profile: &GameProfile, panel:
     })
 }
 
+/// Per-region confidence for a character screen, parallel to [`CharacterText`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterConfidence {
+    pub header: f32,
+    pub name: f32,
+    pub level: f32,
+    pub talents: [f32; 3],
+}
+
+impl CharacterConfidence {
+    pub fn uniform(c: f32) -> Self {
+        Self { header: c, name: c, level: c, talents: [c; 3] }
+    }
+}
+
+/// Raw strings from a character screen composite. Only the open tab's
+/// regions are read; the rest stay empty with confidence 1.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterText {
+    pub header: String,
+    pub name: String,
+    pub level: String,
+    pub talents: [String; 3],
+    pub confidence: CharacterConfidence,
+}
+
+pub fn read_character_screen(
+    ocr: &dyn TextRecognizer,
+    profile: &GameProfile,
+    tab: crate::profile::Tab,
+    composite: &RgbaImage,
+) -> Result<CharacterText, OcrError> {
+    use crate::profile::Tab;
+    let s = &profile.character;
+    let (got_w, got_h) = (composite.width(), composite.height());
+    let (want_w, want_h) = s.composite_size();
+    if (got_w, got_h) != (want_w, want_h) {
+        return Err(OcrError::WrongPanelSize { got_w, got_h, want_w, want_h });
+    }
+    let read = |region: Region| -> Result<(String, f32), OcrError> {
+        let r = ocr.recognize_with_confidence(region, &crop(composite, region))?;
+        Ok((r.text.trim().to_string(), r.confidence))
+    };
+    let (header, header_c) = read(s.header)?;
+    let (name, name_c) = if tab == Tab::Attributes { read(s.name)? } else { (String::new(), 1.0) };
+    let (level, level_c) = if tab == Tab::Attributes { read(s.level)? } else { (String::new(), 1.0) };
+    let mut talents: [String; 3] = Default::default();
+    let mut talents_c = [1.0f32; 3];
+    if tab == Tab::Talents {
+        for i in 0..3 {
+            let (t, c) = read(s.talents[i])?;
+            talents[i] = t;
+            talents_c[i] = c;
+        }
+    }
+    Ok(CharacterText {
+        header,
+        name,
+        level,
+        talents,
+        confidence: CharacterConfidence { header: header_c, name: name_c, level: level_c, talents: talents_c },
+    })
+}
+
 pub fn crop(panel: &RgbaImage, region: Region) -> RgbaImage {
     let r = region.rect;
     imageops::crop_imm(panel, r.x, r.y, r.w, r.h).to_image()

@@ -1,6 +1,6 @@
 //! The GOOD file on disk, with exact-match dedup.
 
-use crate::model::{Artifact, GoodFile, Weapon};
+use crate::model::{Artifact, Character, GoodFile, Weapon};
 use std::path::Path;
 use thiserror::Error;
 
@@ -29,6 +29,8 @@ pub enum StoreError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Upsert {
     Inserted,
+    /// An entry with the same key existed and was replaced (characters).
+    Updated,
     Duplicate,
 }
 
@@ -82,6 +84,21 @@ impl Store {
         }
     }
 
+    /// One entry per character key: a re-scan replaces the old entry.
+    pub fn upsert_character(&mut self, character: Character) -> Upsert {
+        match self.file.characters.iter_mut().find(|c| c.key == character.key) {
+            Some(existing) if *existing == character => Upsert::Duplicate,
+            Some(existing) => {
+                *existing = character;
+                Upsert::Updated
+            }
+            None => {
+                self.file.characters.push(character);
+                Upsert::Inserted
+            }
+        }
+    }
+
     /// Writes via a temp file + rename so a crash mid-write cannot truncate
     /// the user's collection.
     pub fn save(&self, path: &Path) -> Result<(), StoreError> {
@@ -118,6 +135,14 @@ impl Store {
     pub fn weapons(&self) -> &[Weapon] {
         &self.file.weapons
     }
+
+    pub fn character_count(&self) -> usize {
+        self.file.characters.len()
+    }
+
+    pub fn characters(&self) -> &[Character] {
+        &self.file.characters
+    }
 }
 
 #[cfg(test)]
@@ -151,6 +176,18 @@ mod tests {
         assert_eq!(store.upsert(piece("Xiangling")), Upsert::Inserted);
         assert_eq!(store.upsert(piece("Xiangling")), Upsert::Duplicate);
         assert_eq!(store.len(), 1);
+    }
+
+    #[test]
+    fn characters_replace_by_key() {
+        use crate::model::Talent;
+        let c = |level: u8| Character { key: "Bennett".into(), level, constellation: 2, ascension: 4, talent: Talent { auto: 2, skill: 6, burst: 6 } };
+        let mut store = Store::new();
+        assert_eq!(store.upsert_character(c(70)), Upsert::Inserted);
+        assert_eq!(store.upsert_character(c(70)), Upsert::Duplicate);
+        assert_eq!(store.upsert_character(c(80)), Upsert::Updated);
+        assert_eq!(store.character_count(), 1);
+        assert_eq!(store.characters()[0].level, 80);
     }
 
     #[test]
@@ -205,14 +242,14 @@ mod tests {
         std::fs::write(
             &path,
             r#"{"format":"GOOD","version":2,"source":"Genshin Optimizer",
-                "characters":[{"key":"Xiangling","level":90}],"artifacts":[]}"#,
+                "materials":{"MoraKey":5},"artifacts":[]}"#,
         )
         .unwrap();
         let mut store = Store::load(&path).unwrap();
         store.upsert(piece("Xiangling"));
         store.save(&path).unwrap();
         let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(json["characters"][0]["key"], "Xiangling");
+        assert_eq!(json["materials"]["MoraKey"], 5);
         assert_eq!(json["artifacts"].as_array().unwrap().len(), 1);
     }
 

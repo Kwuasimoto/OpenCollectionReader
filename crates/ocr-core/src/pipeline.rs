@@ -1,14 +1,15 @@
 //! Wires `capture → detect → read → parse → store` on a background thread
 //! and reports through [`Event`]s. The only entry point a UI needs.
 
-use crate::capture::{self, CaptureError, PanelSink};
+use crate::capture::{self, CaptureError, FrameSink};
 use crate::detect::Detector;
-use crate::model::{Artifact, Weapon};
+use crate::model::{Artifact, Character, Talent, Weapon};
 use crate::ocr::{self, PanelText, TextRecognizer};
-use crate::profile::{GameProfile, Kind};
+use crate::profile::{GameProfile, Kind, TabData};
 use crate::store::{Store, Upsert};
 use image::RgbaImage;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
@@ -67,6 +68,19 @@ pub enum Event {
     WeaponDuplicate {
         name: String,
         weapon: Weapon,
+    },
+    /// A character tab was read; the entry is written once all three are.
+    CharacterProgress {
+        key: String,
+        name: String,
+        attributes: bool,
+        constellation: bool,
+        talents: bool,
+    },
+    CharacterLogged {
+        name: String,
+        character: Character,
+        total_count: usize,
     },
     Rejected {
         reason: String,
@@ -146,7 +160,9 @@ pub fn start(
                     cfg,
                     store,
                     recognizer,
-                    detector: Detector::new(profile),
+                    detector: Detector::for_panels(profile),
+                    character_detector: Detector::for_characters(profile),
+                    drafts: HashMap::new(),
                     session_count: 0,
                     weapon_session_count: 0,
                     sample_count,
@@ -175,11 +191,29 @@ struct Session {
     store: Store,
     recognizer: Box<dyn TextRecognizer + Send>,
     detector: Detector,
+    character_detector: Detector,
+    /// Character tabs seen so far, by character key.
+    drafts: HashMap<String, CharacterDraft>,
     session_count: usize,
     weapon_session_count: usize,
     sample_count: usize,
     state: State,
     sink: Sink,
+}
+
+#[derive(Debug, Default, Clone)]
+struct CharacterDraft {
+    display: String,
+    level: Option<(u8, u8)>,
+    constellation: Option<u8>,
+    talents: Option<Talent>,
+}
+
+impl CharacterDraft {
+    fn complete(&self, key: &str) -> Option<Character> {
+        let (level, ascension) = self.level?;
+        Some(Character { key: key.to_string(), level, constellation: self.constellation?, ascension, talent: self.talents? })
+    }
 }
 
 impl Session {
@@ -192,11 +226,22 @@ impl Session {
         (self.sink)(Event::Status { state, detail });
     }
 
-    fn on_panel(&mut self, sample: RgbaImage) {
+    /// One sample: the Bag panel crop and the two character-screen crops.
+    fn on_frame(&mut self, crops: Vec<RgbaImage>) {
         if self.state != State::Watching {
             let (w, h) = self.profile.supported_size;
             self.set_state(State::Watching, format!("Watching {} ({w}x{h})", self.profile.name));
         }
+        let Ok([panel, left, column]) = <[RgbaImage; 3]>::try_from(crops) else {
+            log::error!("capture delivered the wrong number of crops");
+            return;
+        };
+        self.on_panel(panel);
+        let composite = self.profile.character.stack(&left, &column);
+        self.on_character_screen(composite);
+    }
+
+    fn on_panel(&mut self, sample: RgbaImage) {
         let Some(panel) = self.detector.observe(&sample) else {
             return;
         };
@@ -226,7 +271,7 @@ impl Session {
             Err(e) => return self.reject(format!("{e} — text: {text:?}"), panel),
         };
         match self.store.upsert(artifact.clone()) {
-            Upsert::Inserted => {
+            Upsert::Inserted | Upsert::Updated => {
                 if !self.save() {
                     return;
                 }
@@ -269,7 +314,7 @@ impl Session {
             Err(e) => return self.reject(format!("{e} — text: {text:?}"), panel),
         };
         match self.store.upsert_weapon(weapon.clone()) {
-            Upsert::Inserted => {
+            Upsert::Inserted | Upsert::Updated => {
                 if !self.save() {
                     return;
                 }
@@ -293,6 +338,69 @@ impl Session {
                 log::info!("duplicate weapon {} (already in file)", text.name);
                 (self.sink)(Event::WeaponDuplicate { name: text.name, weapon });
             }
+        }
+    }
+
+    fn on_character_screen(&mut self, sample: RgbaImage) {
+        let Some(composite) = self.character_detector.observe(&sample) else {
+            return;
+        };
+        let Some(tab) = self.profile.character.active_tab(&composite) else {
+            return;
+        };
+        self.record_sample(&composite);
+        let started = Instant::now();
+        let text = match ocr::read_character_screen(self.recognizer.as_ref(), self.profile, tab, &composite) {
+            Ok(text) => text,
+            Err(e) => return self.reject(format!("ocr: {e}"), &composite),
+        };
+        log::debug!("character {tab:?} text: {text:?}");
+        let reading = match (self.profile.read_character)(&self.profile.character, tab, &text, &composite) {
+            Ok(reading) => reading,
+            Err(e @ crate::profile::ParseError::NotACharacter(_)) => {
+                log::debug!("skipped: {e}");
+                return;
+            }
+            Err(e) => return self.reject(format!("{e} — text: {text:?}"), &composite),
+        };
+        let key = reading.who.key.clone();
+        let draft = self.drafts.entry(key.clone()).or_default();
+        draft.display = reading.who.display.clone();
+        match reading.data {
+            TabData::Attributes { level, ascension } => draft.level = Some((level, ascension)),
+            TabData::Constellation { count } => draft.constellation = Some(count),
+            TabData::Talents { auto, skill, burst, .. } => draft.talents = Some(Talent { auto, skill, burst }),
+        }
+        log::info!(
+            "character {} ({key}) {tab:?}: {:?} in {}ms",
+            reading.who.display,
+            reading.data,
+            started.elapsed().as_millis()
+        );
+        let draft = draft.clone();
+        (self.sink)(Event::CharacterProgress {
+            key: key.clone(),
+            name: draft.display.clone(),
+            attributes: draft.level.is_some(),
+            constellation: draft.constellation.is_some(),
+            talents: draft.talents.is_some(),
+        });
+        let Some(character) = draft.complete(&key) else {
+            return;
+        };
+        match self.store.upsert_character(character.clone()) {
+            Upsert::Inserted | Upsert::Updated => {
+                if !self.save() {
+                    return;
+                }
+                log::info!("logged character {} [{} total]", draft.display, self.store.character_count());
+                (self.sink)(Event::CharacterLogged {
+                    name: draft.display,
+                    character,
+                    total_count: self.store.character_count(),
+                });
+            }
+            Upsert::Duplicate => log::debug!("character {} unchanged", draft.display),
         }
     }
 
@@ -357,18 +465,20 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
     let profile = session.profile;
     let session = Arc::new(Mutex::new(session));
 
+    let rects = vec![profile.panel, profile.character.left, profile.character.column];
     while !stop.load(Ordering::Relaxed) {
-        let on_panel: PanelSink = {
+        let on_frame: FrameSink = {
             let session = Arc::clone(&session);
-            Box::new(move |panel| lock(&session).on_panel(panel))
+            Box::new(move |crops| lock(&session).on_frame(crops))
         };
-        match capture::run_capture(profile, Arc::clone(&stop), SAMPLE_INTERVAL, on_panel) {
+        match capture::run_capture(profile, Arc::clone(&stop), SAMPLE_INTERVAL, rects.clone(), on_frame) {
             Ok(()) => {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
                 let mut s = lock(&session);
                 s.detector.reset();
+                s.character_detector.reset();
                 s.set_state(State::Searching, "Game window closed — waiting for it to come back");
             }
             Err(CaptureError::WindowNotFound(_)) => {

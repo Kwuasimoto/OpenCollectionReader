@@ -1,5 +1,6 @@
 //! Frames from the game window via Windows Graphics Capture, cropped to the
-//! item panel. The same API OBS uses: no input, no hooks, no memory.
+//! rectangles a profile asks for (the item panel, the character screen
+//! strips). The same API OBS uses: no input, no hooks, no memory.
 
 use crate::layout::Rect;
 use crate::profile::GameProfile;
@@ -31,19 +32,20 @@ pub enum CaptureError {
     Failed(String),
 }
 
-/// Receives one panel crop per sample.
-pub type PanelSink = Box<dyn FnMut(RgbaImage) + Send>;
+/// Receives one crop per requested rectangle, in the order requested, per
+/// sample.
+pub type FrameSink = Box<dyn FnMut(Vec<RgbaImage>) + Send>;
 
 struct Flags {
     stop: Arc<AtomicBool>,
-    panel: Rect,
-    on_panel: PanelSink,
+    rects: Vec<Rect>,
+    on_frame: FrameSink,
 }
 
 struct Handler {
     stop: Arc<AtomicBool>,
-    panel: Rect,
-    on_panel: PanelSink,
+    rects: Vec<Rect>,
+    on_frame: FrameSink,
     scratch: Vec<u8>,
     warned_size: bool,
 }
@@ -55,8 +57,8 @@ impl GraphicsCaptureApiHandler for Handler {
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
         Ok(Self {
             stop: ctx.flags.stop,
-            panel: ctx.flags.panel,
-            on_panel: ctx.flags.on_panel,
+            rects: ctx.flags.rects,
+            on_frame: ctx.flags.on_frame,
             scratch: Vec::new(),
             warned_size: false,
         })
@@ -71,11 +73,12 @@ impl GraphicsCaptureApiHandler for Handler {
             control.stop();
             return Ok(());
         }
-        let p = self.panel;
-        if frame.width() < p.x + p.w || frame.height() < p.y + p.h {
+        let need_w = self.rects.iter().map(|r| r.x + r.w).max().unwrap_or(0);
+        let need_h = self.rects.iter().map(|r| r.y + r.h).max().unwrap_or(0);
+        if frame.width() < need_w || frame.height() < need_h {
             if !self.warned_size {
                 log::warn!(
-                    "frame is {}x{}, smaller than the panel needs; has the game been resized?",
+                    "frame is {}x{}, smaller than the capture needs ({need_w}x{need_h}); has the game been resized?",
                     frame.width(),
                     frame.height()
                 );
@@ -83,15 +86,19 @@ impl GraphicsCaptureApiHandler for Handler {
             }
             return Ok(());
         }
-        let panel = {
-            let fb = frame.buffer_crop(p.x, p.y, p.x + p.w, p.y + p.h)?;
+        let mut crops = Vec::with_capacity(self.rects.len());
+        for r in &self.rects {
+            let fb = frame.buffer_crop(r.x, r.y, r.x + r.w, r.y + r.h)?;
             let bytes = fb.as_nopadding_buffer(&mut self.scratch);
-            RgbaImage::from_raw(p.w, p.h, bytes.to_vec())
-        };
-        match panel {
-            Some(img) => (self.on_panel)(img),
-            None => log::error!("panel buffer had the wrong length"),
+            match RgbaImage::from_raw(r.w, r.h, bytes.to_vec()) {
+                Some(img) => crops.push(img),
+                None => {
+                    log::error!("crop buffer had the wrong length");
+                    return Ok(());
+                }
+            }
         }
+        (self.on_frame)(crops);
         Ok(())
     }
 
@@ -101,8 +108,8 @@ impl GraphicsCaptureApiHandler for Handler {
     }
 }
 
-/// Blocks until `stop` is set or the game window closes. Every sample of the
-/// panel region (at most one per `interval`) goes to `on_panel`.
+/// Blocks until `stop` is set or the game window closes. Every sample (at
+/// most one per `interval`) delivers one crop per rectangle to `on_frame`.
 ///
 /// The capture runs on its own thread and is halted through
 /// `CaptureControl::stop`, so a stop request takes effect within one poll
@@ -111,7 +118,8 @@ pub fn run_capture(
     profile: &GameProfile,
     stop: Arc<AtomicBool>,
     interval: Duration,
-    on_panel: PanelSink,
+    rects: Vec<Rect>,
+    on_frame: FrameSink,
 ) -> Result<(), CaptureError> {
     let window = Window::from_contains_name(profile.window_title)
         .map_err(|_| CaptureError::WindowNotFound(profile.window_title))?;
@@ -130,7 +138,7 @@ pub fn run_capture(
         MinimumUpdateIntervalSettings::Custom(interval),
         DirtyRegionSettings::Default,
         ColorFormat::Rgba8,
-        Flags { stop: Arc::clone(&stop), panel: profile.panel, on_panel },
+        Flags { stop: Arc::clone(&stop), rects, on_frame },
     );
     let control = Handler::start_free_threaded(settings)
         .map_err(|e| CaptureError::Failed(format!("{e:?}")))?;

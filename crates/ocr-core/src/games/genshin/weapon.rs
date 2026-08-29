@@ -57,7 +57,7 @@ pub fn parse(regions: &Regions, w: &WeaponRegions, text: &WeaponText, panel: &Rg
     })
 }
 
-fn gate(region: &str, confidence: f32) -> Result<(), ParseError> {
+pub(crate) fn gate(region: &str, confidence: f32) -> Result<(), ParseError> {
     if confidence < MIN_CONFIDENCE {
         return Err(ParseError::LowConfidence { region: region.to_string(), confidence });
     }
@@ -79,7 +79,7 @@ fn digit_like(c: char) -> Option<char> {
 pub fn parse_level(s: &str) -> Result<(u8, u8), ParseError> {
     let bad = || ParseError::BadLevel(s.to_string());
     let (left, right) = s.split_once('/').ok_or_else(bad)?;
-    let level: String = left.chars().rev().map_while(digit_like).collect::<Vec<_>>().into_iter().rev().collect();
+    let level: String = left.trim_end().chars().rev().map_while(digit_like).collect::<Vec<_>>().into_iter().rev().collect();
     let cap: String = right.trim().chars().map_while(digit_like).collect();
     let level: u8 = level.parse().map_err(|_| bad())?;
     let cap: u8 = cap.parse().map_err(|_| bad())?;

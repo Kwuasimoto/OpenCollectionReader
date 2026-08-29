@@ -43,6 +43,27 @@ pub struct Weapon {
     pub lock: bool,
 }
 
+/// GOOD talent levels, without constellation boosts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Talent {
+    pub auto: u8,
+    pub skill: u8,
+    pub burst: u8,
+}
+
+/// GOOD character entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Character {
+    pub key: String,
+    /// 1–90.
+    pub level: u8,
+    /// 0–6.
+    pub constellation: u8,
+    /// 0–6, from the level cap.
+    pub ascension: u8,
+    pub talent: Talent,
+}
+
 /// A GOOD file. Unknown top-level fields (`characters`, `weapons`, …) are kept
 /// in `extra` so an export from Genshin Optimizer survives a load/save cycle.
 /// Artifacts cross the file boundary in GOOD v3 shape (see [`wire`]).
@@ -55,6 +76,8 @@ pub struct GoodFile {
     pub artifacts: Vec<Artifact>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weapons: Vec<Weapon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub characters: Vec<Character>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -71,6 +94,7 @@ impl GoodFile {
             source: Self::SOURCE.into(),
             artifacts: Vec::new(),
             weapons: Vec::new(),
+            characters: Vec::new(),
             extra: serde_json::Map::new(),
         }
     }
@@ -244,13 +268,13 @@ mod tests {
             "format": "GOOD",
             "version": 2,
             "source": "Genshin Optimizer",
-            "characters": [{ "key": "Xiangling", "level": 90 }],
+            "materials": { "MoraKey": 5 },
             "artifacts": []
         });
         let file: GoodFile = serde_json::from_value(input.clone()).unwrap();
-        assert_eq!(file.extra["characters"], input["characters"]);
+        assert_eq!(file.extra["materials"], input["materials"]);
         let out = serde_json::to_value(&file).unwrap();
-        assert_eq!(out["characters"], input["characters"]);
+        assert_eq!(out["materials"], input["materials"]);
         assert_eq!(out["source"], "Genshin Optimizer");
     }
 }

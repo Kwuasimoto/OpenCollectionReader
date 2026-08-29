@@ -8,25 +8,36 @@ use image::RgbaImage;
 /// samples/s this is a 200ms hold, longer than the game's panel animation.
 const STABLE_SAMPLES: u8 = 2;
 
-#[derive(Debug)]
 pub struct Detector {
-    profile: &'static GameProfile,
-    /// Hash of the panel most recently handed to recognition.
+    /// Whether a sample is worth watching at all (an item panel, a
+    /// character tab); everything else resets the hold.
+    gate: Box<dyn Fn(&RgbaImage) -> bool + Send>,
+    /// Hash of the sample most recently handed to recognition.
     last_emitted: Option<u64>,
     /// Candidate hash and how many consecutive samples have matched it.
     pending: Option<(u64, u8)>,
 }
 
 impl Detector {
-    pub fn new(profile: &'static GameProfile) -> Self {
-        Self { profile, last_emitted: None, pending: None }
+    pub fn new(gate: impl Fn(&RgbaImage) -> bool + Send + 'static) -> Self {
+        Self { gate: Box::new(gate), last_emitted: None, pending: None }
     }
 
-    /// Feed one panel crop per sample. Returns the panel when its header
-    /// looks like an item, it has held still for [`STABLE_SAMPLES`], and it
-    /// differs from the last one emitted.
+    /// Bag item panels (artifacts, weapons).
+    pub fn for_panels(profile: &'static GameProfile) -> Self {
+        Self::new(move |img| looks_like_item(&profile.regions, img))
+    }
+
+    /// Character screen composites with a data-bearing tab open.
+    pub fn for_characters(profile: &'static GameProfile) -> Self {
+        Self::new(move |img| profile.character.active_tab(img).is_some())
+    }
+
+    /// Feed one sample. Returns it when the gate accepts it, it has held
+    /// still for [`STABLE_SAMPLES`], and it differs from the last one
+    /// emitted.
     pub fn observe(&mut self, panel: &RgbaImage) -> Option<RgbaImage> {
-        if !looks_like_item(&self.profile.regions, panel) {
+        if !(self.gate)(panel) {
             self.pending = None;
             return None;
         }
@@ -158,7 +169,7 @@ mod tests {
 
     #[test]
     fn same_panel_emits_once_after_two_samples() {
-        let mut d = Detector::new(&GENSHIN);
+        let mut d = Detector::for_panels(&GENSHIN);
         let panel = fixture();
         assert!(d.observe(&panel).is_none());
         assert!(d.observe(&panel).is_some());
@@ -168,7 +179,7 @@ mod tests {
 
     #[test]
     fn changed_panel_emits_again() {
-        let mut d = Detector::new(&GENSHIN);
+        let mut d = Detector::for_panels(&GENSHIN);
         let a = fixture();
         let b = altered_fixture();
         d.observe(&a);
@@ -180,7 +191,7 @@ mod tests {
 
     #[test]
     fn flicker_does_not_emit() {
-        let mut d = Detector::new(&GENSHIN);
+        let mut d = Detector::for_panels(&GENSHIN);
         let a = fixture();
         let b = altered_fixture();
         assert!(d.observe(&a).is_none());
@@ -191,7 +202,7 @@ mod tests {
 
     #[test]
     fn non_item_header_never_emits() {
-        let mut d = Detector::new(&GENSHIN);
+        let mut d = Detector::for_panels(&GENSHIN);
         let blank = RgbaImage::from_pixel(503, 849, Rgba([40, 40, 40, 255]));
         for _ in 0..4 {
             assert!(d.observe(&blank).is_none());
@@ -200,7 +211,7 @@ mod tests {
 
     #[test]
     fn reset_allows_the_same_panel_again() {
-        let mut d = Detector::new(&GENSHIN);
+        let mut d = Detector::for_panels(&GENSHIN);
         let panel = fixture();
         d.observe(&panel);
         assert!(d.observe(&panel).is_some());

@@ -34,7 +34,7 @@ fn main() {
         });
     }
 
-    let mut detector = Detector::new(&GENSHIN);
+    let mut detector = Detector::for_panels(&GENSHIN);
     let save_dir = dir.clone();
     let on_panel = Box::new(move |sample: RgbaImage| {
         if let Some(panel) = detector.observe(&sample) {

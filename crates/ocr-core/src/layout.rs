@@ -43,6 +43,12 @@ pub enum Font {
     Body,
     /// ~25px: the "Equipped:" strip.
     Equipped,
+    /// ~26px white on the dark character screen: `Pyro / Bennett`.
+    CharName,
+    /// ~24px bold: `Level 70 / 70` (cap dimmed).
+    CharLevel,
+    /// ~15px: `Lv. 6` under each talent.
+    Talent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

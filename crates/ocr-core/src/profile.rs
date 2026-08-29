@@ -4,7 +4,7 @@
 
 use crate::layout::{Rect, Region};
 use crate::model::{Artifact, Weapon};
-use crate::ocr::{PanelText, WeaponText};
+use crate::ocr::{CharacterText, PanelText, WeaponText};
 use image::RgbaImage;
 use thiserror::Error;
 
@@ -34,6 +34,8 @@ pub enum ParseError {
     NotAWeapon(String),
     #[error("bad refinement: {0:?}")]
     BadRefinement(String),
+    #[error("not a character screen (header reads {0:?})")]
+    NotACharacter(String),
 }
 
 /// What a detail panel shows, decided from its second header line.
@@ -50,6 +52,119 @@ pub enum Kind {
 pub type ParseFn = fn(&Regions, &PanelText, &RgbaImage) -> Result<Artifact, ParseError>;
 
 pub type WeaponParseFn = fn(&Regions, &WeaponRegions, &WeaponText, &RgbaImage) -> Result<Weapon, ParseError>;
+pub type CharacterReadFn = fn(&CharacterScreen, Tab, &CharacterText, &RgbaImage) -> Result<Reading, ParseError>;
+
+/// The character screen tabs that carry GOOD data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tab {
+    Attributes,
+    Constellation,
+    Talents,
+}
+
+/// Who a character screen is about. The Traveler's name is player-chosen,
+/// so an unknown name becomes the elemental Traveler key GOOD expects.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Identity {
+    pub key: String,
+    /// Name as shown in the header.
+    pub display: String,
+    pub element: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "tab", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum TabData {
+    Attributes { level: u8, ascension: u8 },
+    Constellation { count: u8 },
+    /// Base levels (boost already removed) and which lines were boosted.
+    Talents { auto: u8, skill: u8, burst: u8, boosted: [bool; 3] },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Reading {
+    pub who: Identity,
+    pub data: TabData,
+}
+
+/// The character screen: two screen rectangles stacked into one composite
+/// sample (left strip with header and tab labels above the right column),
+/// so the recorder, Review tab and training treat it like a panel. Regions
+/// and points below are in composite coordinates.
+#[derive(Debug, Clone, Copy)]
+pub struct CharacterScreen {
+    pub left: Rect,
+    pub column: Rect,
+    /// `Pyro / Bennett`.
+    pub header: Region,
+    /// x span of the tab labels and the y centre of each tab's label.
+    pub tab_x_range: (u32, u32),
+    pub tabs: [(Tab, u32); 3],
+    /// Attributes tab.
+    pub name: Region,
+    pub level: Region,
+    /// Constellation tab: node centres, C1 first.
+    pub nodes: [(u32, u32); 6],
+    /// Talents tab: `Lv. N` boxes for auto, skill, burst.
+    pub talents: [Region; 3],
+}
+
+impl CharacterScreen {
+    pub fn composite_size(&self) -> (u32, u32) {
+        (self.left.w.max(self.column.w), self.left.h + self.column.h)
+    }
+
+    /// Stacks the two crops top to bottom, left-aligned, black elsewhere.
+    pub fn stack(&self, left: &RgbaImage, column: &RgbaImage) -> RgbaImage {
+        let (w, h) = self.composite_size();
+        let mut out = RgbaImage::from_pixel(w, h, image::Rgba([0, 0, 0, 255]));
+        image::imageops::replace(&mut out, left, 0, 0);
+        image::imageops::replace(&mut out, column, 0, i64::from(self.left.h));
+        out
+    }
+
+    /// The composite for a whole frame (tests and fixtures).
+    pub fn composite(&self, frame: &RgbaImage) -> RgbaImage {
+        let crop = |r: Rect| image::imageops::crop_imm(frame, r.x, r.y, r.w, r.h).to_image();
+        self.stack(&crop(self.left), &crop(self.column))
+    }
+
+    pub fn is_composite(&self, img: &RgbaImage) -> bool {
+        (img.width(), img.height()) == self.composite_size()
+    }
+
+    /// Which tab is open: the header must hold text and exactly one tab
+    /// label must glow (≥500 near-white pixels in its band; inactive labels
+    /// have none, the active one 1600–2800 on the fixtures).
+    pub fn active_tab(&self, composite: &RgbaImage) -> Option<Tab> {
+        let bright = |x0: u32, y0: u32, x1: u32, y1: u32| -> u32 {
+            let mut n = 0;
+            for y in y0..y1.min(composite.height()) {
+                for x in x0..x1.min(composite.width()) {
+                    let [r, g, b, _] = composite.get_pixel(x, y).0;
+                    if r.min(g).min(b) > 200 {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let h = self.header.rect;
+        // The header text is cream, so only its brightest ~80 pixels pass
+        // the near-white test; the tab glow does the real discriminating.
+        if bright(h.x, h.y, h.x + h.w, h.y + h.h) < 50 {
+            return None;
+        }
+        let (x0, x1) = self.tab_x_range;
+        let mut lit = self.tabs.iter().filter(|(_, y)| bright(x0, y.saturating_sub(25), x1, y + 25) >= 500);
+        match (lit.next(), lit.next()) {
+            (Some((tab, _)), None) => Some(*tab),
+            _ => None,
+        }
+    }
+}
 
 /// Weapon panel geometry. Stars, body anchor and equipped anchor are shared
 /// with [`Regions`]; only the text lines and the lock differ.
@@ -113,12 +228,14 @@ pub struct GameProfile {
     pub panel: Rect,
     pub regions: Regions,
     pub weapon_regions: WeaponRegions,
+    pub character: CharacterScreen,
     /// ONNX line-reading model trained on this game's font. Empty until trained.
     pub model: &'static [u8],
     /// Model output classes after the CTC blank, one character per line.
     pub charset: &'static str,
     pub parse: ParseFn,
     pub parse_weapon: WeaponParseFn,
+    pub read_character: CharacterReadFn,
     /// Which parser a panel belongs to, from its second header line.
     pub kind_of: fn(&str) -> Option<Kind>,
 }

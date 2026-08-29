@@ -550,6 +550,10 @@ pub fn snap_weapon_type(text: &str) -> Option<&'static str> {
     snap(text, WEAPON_TYPES.iter().copied())
 }
 
+pub fn snap_element(text: &str) -> Option<&'static str> {
+    snap(text, super::character::ELEMENTS.iter().map(|e| (*e, *e)))
+}
+
 pub fn snap_stat(text: &str) -> Option<&'static str> {
     snap(text, STATS.iter().copied())
 }
