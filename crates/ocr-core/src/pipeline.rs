@@ -202,7 +202,7 @@ struct Session {
     /// The last few composites with their fingerprints. Sparkles drift
     /// between frames while text stays put, so the per-pixel minimum over
     /// the frames that matched wipes them before reading.
-    recent_composites: Vec<(u64, RgbaImage)>,
+    recent_composites: Vec<(Vec<i64>, RgbaImage)>,
     session_count: usize,
     weapon_session_count: usize,
     sample_count: usize,
@@ -352,14 +352,17 @@ impl Session {
 
     fn on_character_screen(&mut self, sample: RgbaImage) {
         let fingerprint = self.profile.character.fingerprint(&sample);
-        self.recent_composites.push((fingerprint, sample.clone()));
+        self.recent_composites.push((fingerprint.clone(), sample.clone()));
         if self.recent_composites.len() > 3 {
             self.recent_composites.remove(0);
         }
         let Some(composite) = self.character_detector.observe(&sample) else {
             return;
         };
-        let composite = darkest_of(self.recent_composites.iter().filter(|(f, _)| *f == fingerprint).map(|(_, img)| img)).unwrap_or(composite);
+        let composite = darkest_of(
+            self.recent_composites.iter().filter(|(f, _)| crate::detect::within(f, &fingerprint, 40)).map(|(_, img)| img),
+        )
+        .unwrap_or(composite);
         let Some(tab) = self.profile.character.active_tab(&composite) else {
             return;
         };

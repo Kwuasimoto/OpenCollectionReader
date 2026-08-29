@@ -13,32 +13,44 @@ pub struct Detector {
     /// character tab); everything else resets the hold.
     gate: Box<dyn Fn(&RgbaImage) -> bool + Send>,
     /// What "the same sample" means: an exact hash for the static Bag
-    /// panel, a coarse fingerprint for the animated character screen.
-    fingerprint: Box<dyn Fn(&RgbaImage) -> u64 + Send>,
-    /// Hash of the sample most recently handed to recognition.
-    last_emitted: Option<u64>,
-    /// Candidate hash and how many consecutive samples have matched it.
-    pending: Option<(u64, u8)>,
+    /// panel, a tolerant multi-part profile for the animated character
+    /// screen.
+    fingerprint: Box<dyn Fn(&RgbaImage) -> Vec<i64> + Send>,
+    /// How far any part may drift and still be the same sample.
+    tolerance: i64,
+    /// Fingerprint of the sample most recently handed to recognition.
+    last_emitted: Option<Vec<i64>>,
+    /// Candidate fingerprint and how many consecutive samples matched it.
+    pending: Option<(Vec<i64>, u8)>,
+}
+
+/// Every part within `tolerance` of its counterpart.
+pub fn within(a: &[i64], b: &[i64], tolerance: i64) -> bool {
+    // abs_diff: the panel fingerprint is a full 64-bit hash, so a plain
+    // subtraction could overflow.
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.abs_diff(*y) <= tolerance.unsigned_abs())
 }
 
 impl Detector {
     pub fn new(
         gate: impl Fn(&RgbaImage) -> bool + Send + 'static,
-        fingerprint: impl Fn(&RgbaImage) -> u64 + Send + 'static,
+        fingerprint: impl Fn(&RgbaImage) -> Vec<i64> + Send + 'static,
+        tolerance: i64,
     ) -> Self {
-        Self { gate: Box::new(gate), fingerprint: Box::new(fingerprint), last_emitted: None, pending: None }
+        Self { gate: Box::new(gate), fingerprint: Box::new(fingerprint), tolerance, last_emitted: None, pending: None }
     }
 
     /// Bag item panels (artifacts, weapons): static, so exact pixels.
     pub fn for_panels(profile: &'static GameProfile) -> Self {
-        Self::new(move |img| looks_like_item(&profile.regions, img), hash_panel)
+        Self::new(move |img| looks_like_item(&profile.regions, img), |img| vec![hash_panel(img) as i64], 0)
     }
 
     /// Character screen composites with a data-bearing tab open. Star
-    /// particles drift behind the text, so equality is judged on a coarse
-    /// fingerprint of the text regions and constellation rings instead.
+    /// particles drift behind the text, so sameness is a tolerant profile
+    /// of the text regions (and, on the Constellation tab, the rings):
+    /// 40 pixels of drift per segment is noise, a different name is not.
     pub fn for_characters(profile: &'static GameProfile) -> Self {
-        Self::new(move |img| profile.character.active_tab(img).is_some(), move |img| profile.character.fingerprint(img))
+        Self::new(move |img| profile.character.active_tab(img).is_some(), move |img| profile.character.fingerprint(img), 40)
     }
 
     /// Feed one sample. Returns it when the gate accepts it, it has held
@@ -49,21 +61,21 @@ impl Detector {
             self.pending = None;
             return None;
         }
-        let hash = (self.fingerprint)(panel);
-        if self.last_emitted == Some(hash) {
+        let print = (self.fingerprint)(panel);
+        if self.last_emitted.as_deref().is_some_and(|last| within(last, &print, self.tolerance)) {
             self.pending = None;
             return None;
         }
-        let seen = match self.pending {
-            Some((pending, seen)) if pending == hash => seen + 1,
+        let seen = match &self.pending {
+            Some((pending, seen)) if within(pending, &print, self.tolerance) => seen + 1,
             _ => 1,
         };
         if seen < STABLE_SAMPLES {
-            self.pending = Some((hash, seen));
+            self.pending = Some((print, seen));
             return None;
         }
         self.pending = None;
-        self.last_emitted = Some(hash);
+        self.last_emitted = Some(print);
         Some(panel.clone())
     }
 

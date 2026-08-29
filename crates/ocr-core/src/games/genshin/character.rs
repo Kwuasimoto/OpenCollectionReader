@@ -176,14 +176,19 @@ mod tests {
         let a = composite("character-attributes.png");
         let c = composite("character-constellation.png");
         let t = composite("character-talents.png");
-        assert_ne!(s.fingerprint(&a), s.fingerprint(&c));
-        assert_ne!(s.fingerprint(&c), s.fingerprint(&t));
+        use crate::detect::within;
+        let x = composite("character-talents-c6.png");
+        assert!(!within(&s.fingerprint(&a), &s.fingerprint(&c), 40));
+        assert!(!within(&s.fingerprint(&c), &s.fingerprint(&t), 40));
+        assert!(!within(&s.fingerprint(&t), &s.fingerprint(&x), 40), "Bennett vs Xinyan talents");
         // A few drifting white particles must not count as a new screen.
         let mut twinkle = t.clone();
-        for (i, (x, y)) in [(40u32, 300u32), (300, 500), (450, 700), (60, 1000), (400, 1200)].into_iter().enumerate() {
-            twinkle.put_pixel(x + i as u32, y, image::Rgba([255, 255, 255, 255]));
+        for (i, (x, y)) in [(140u32, 40u32), (100, 580), (300, 660), (250, 620), (400, 1200)].into_iter().enumerate() {
+            for dx in 0..3 {
+                twinkle.put_pixel(x + i as u32 + dx, y, image::Rgba([255, 255, 255, 255]));
+            }
         }
-        assert_eq!(s.fingerprint(&t), s.fingerprint(&twinkle));
+        assert!(within(&s.fingerprint(&t), &s.fingerprint(&twinkle), 40));
     }
 
     #[test]
