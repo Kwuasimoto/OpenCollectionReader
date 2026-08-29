@@ -16,12 +16,13 @@ import numpy as np
 from PIL import Image
 
 SAMPLES = Path(os.environ.get("APPDATA", "")) / "com.opencollectionreader.app" / "samples"
-NODES = [(120, 718), (172, 828), (210, 938), (208, 1050), (173, 1160), (100, 1272)]
-TABS = {"attributes": 155, "constellation": 363, "talents": 433}
+# Composite coordinates (380x1190), matching crates/ocr-core/src/games/genshin/mod.rs.
+NODES = [(80, 568), (132, 678), (170, 788), (168, 900), (133, 1010), (60, 1122)]
+TABS = {"attributes": 105, "constellation": 313, "talents": 383}
 
 
 def talent_bands(white: np.ndarray) -> int:
-    col = white[570:1050, 200:298].sum(axis=1)
+    col = white[420:900, 160:258].sum(axis=1)
     bands, start = 0, None
     for i, v in enumerate(col):
         if v >= 3 and start is None:
@@ -35,10 +36,10 @@ def talent_bands(white: np.ndarray) -> int:
 
 def settled(im: np.ndarray) -> tuple[str, bool]:
     white = im.min(axis=2) > 200
-    lit = [t for t, y in TABS.items() if white[y - 25 : y + 25, 100:480].sum() >= 500]
+    lit = [t for t, y in TABS.items() if white[y - 25 : y + 25, 0:380].sum() >= 500]
     tab = lit[0] if len(lit) == 1 else "?"
     if tab == "attributes":
-        return tab, bool(white[568:610, 62:402].sum() >= 150)
+        return tab, bool(white[418:460, 22:362].sum() >= 150)
     if tab == "talents":
         return tab, talent_bands(white) >= 3
     if tab == "constellation":
@@ -52,7 +53,7 @@ def main() -> None:
     unsettled = []
     for path in sorted(SAMPLES.glob("*.png")):
         im = np.asarray(Image.open(path).convert("RGB")).astype(int)
-        if im.shape[:2] != (1340, 520):
+        if im.shape[:2] != (1190, 380):
             continue
         tab, ok = settled(im)
         if not ok:

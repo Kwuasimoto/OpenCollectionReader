@@ -205,15 +205,23 @@ substats with an unactivated flag). *Save & next* writes the label to
 reviewed set into `fixtures/samples` / `fixtures/negatives`.
 
 **Characters** (scan and record, same Start button): the capture also
-delivers two strips of the character screen (header + tab labels, right
-column) stacked into one 520×1340 composite. The detector accepts a
-composite when the header holds text and exactly one of Attributes /
-Constellation / Talents glows. Attributes → key (element + name; unknown
-name = `Traveler<Element>`), level and ascension from `Level n / cap`;
-Constellation → lit nodes (bright ring); Talents → three `Lv. n`, cyan =
-C3/C5 boost, minus 3. One entry per character is written once all three
-tabs were seen; re-visiting a tab updates it. Composites are recorded and
-reviewed like panels (kind `character`, one label per tab).
+delivers three pieces of the character screen — the element badge, the
+tab-label strip and the right column — stacked into one 380×1190
+composite; the header's character name is captured only as a pixel
+profile to notice a character switch, never read. The detector accepts a
+composite when the badge is present and exactly one of Attributes /
+Constellation / Talents glows, and reads it only once the tab's content
+has finished animating in (name visible / three level lines / node
+glyphs). Attributes → key from the column name (unknown name =
+`Traveler<Element>`, element from the badge hue), level and ascension from
+`Level n / cap`; Constellation → lit nodes (bright ring); Talents → the
+first three white `Lv. n` lines (an alternate sprint or a wrapped name
+shifts them), cyan = C3/C5 boost, minus 3. Constellation and Talents
+attach to the character whose Attributes were read last while the header
+name looks the same; read earlier, they wait for it. One entry per
+character is written once all three tabs were seen; re-visiting a tab
+updates it. Composites are recorded and reviewed like panels (kind
+`character`, one label per tab).
 
 **Log**: the log pane full-height, with "Log test" and "Log folder".
 

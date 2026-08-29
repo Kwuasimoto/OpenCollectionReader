@@ -194,7 +194,6 @@ pub fn read_weapon_panel(ocr: &dyn TextRecognizer, profile: &GameProfile, panel:
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CharacterConfidence {
-    pub header: f32,
     pub name: f32,
     pub level: f32,
     pub talents: [f32; 3],
@@ -202,7 +201,7 @@ pub struct CharacterConfidence {
 
 impl CharacterConfidence {
     pub fn uniform(c: f32) -> Self {
-        Self { header: c, name: c, level: c, talents: [c; 3] }
+        Self { name: c, level: c, talents: [c; 3] }
     }
 }
 
@@ -211,7 +210,6 @@ impl CharacterConfidence {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CharacterText {
-    pub header: String,
     pub name: String,
     pub level: String,
     pub talents: [String; 3],
@@ -235,7 +233,6 @@ pub fn read_character_screen(
         let r = ocr.recognize_with_confidence(region, &crop(composite, region))?;
         Ok((r.text.trim().to_string(), r.confidence))
     };
-    let (header, header_c) = read(s.header)?;
     let (name, name_c) = if tab == Tab::Attributes { read(s.name)? } else { (String::new(), 1.0) };
     let (level, level_c) = if tab == Tab::Attributes { read(s.level)? } else { (String::new(), 1.0) };
     let mut talents: [String; 3] = Default::default();
@@ -249,11 +246,10 @@ pub fn read_character_screen(
         }
     }
     Ok(CharacterText {
-        header,
         name,
         level,
         talents,
-        confidence: CharacterConfidence { header: header_c, name: name_c, level: level_c, talents: talents_c },
+        confidence: CharacterConfidence { name: name_c, level: level_c, talents: talents_c },
     })
 }
 

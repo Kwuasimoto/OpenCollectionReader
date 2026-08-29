@@ -5,7 +5,7 @@ use crate::capture::{self, CaptureError, FrameSink};
 use crate::detect::Detector;
 use crate::model::{Artifact, Character, Talent, Weapon};
 use crate::ocr::{self, PanelText, TextRecognizer};
-use crate::profile::{GameProfile, Kind, Tab, TabData};
+use crate::profile::{GameProfile, Identity, Kind, Tab, TabData};
 use crate::store::{Store, Upsert};
 use image::RgbaImage;
 use serde::Serialize;
@@ -25,6 +25,8 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 const CHARACTER_HOLD_FRAMES: usize = 6;
 /// Fingerprint drift that still counts as the same character screen.
 const CHARACTER_TOLERANCE: i64 = 40;
+/// Drift of the header-name profile that still counts as the same character.
+const HEADER_TOLERANCE: i64 = 40;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -86,6 +88,11 @@ pub enum Event {
         name: String,
         character: Character,
         total_count: usize,
+    },
+    /// A Constellation or Talents tab was read before this character's
+    /// Attributes tab; it is held and attached once Attributes is read.
+    CharacterUnidentified {
+        tab: Tab,
     },
     Rejected {
         reason: String,
@@ -170,6 +177,8 @@ pub fn start(
                     drafts: HashMap::new(),
                     last_character_screen: None,
                     character_hold: None,
+                    current: None,
+                    pending: Vec::new(),
                     recorded_screens: Vec::new(),
                     session_count: 0,
                     weapon_session_count: 0,
@@ -205,11 +214,18 @@ struct Session {
     /// Tab + text of the last character screen read, so a fingerprint
     /// wobble on an unchanged screen costs nothing.
     last_character_screen: Option<String>,
-    /// Frames of the character screen being held before it is read.
-    /// Sparkles drift between frames while text stays put, so the
-    /// per-pixel minimum over [`CHARACTER_HOLD_FRAMES`] matching frames
-    /// wipes them before reading.
-    character_hold: Option<(Vec<i64>, Vec<RgbaImage>)>,
+    /// Frames of the character screen being held before it is read, with
+    /// the header-name profile of the latest one. Sparkles drift between
+    /// frames while text stays put, so the per-pixel minimum over
+    /// [`CHARACTER_HOLD_FRAMES`] matching frames wipes them before reading.
+    character_hold: Option<(Vec<i64>, Vec<RgbaImage>, Vec<i64>)>,
+    /// The character whose Attributes tab was read last, with the header
+    /// name profile seen then: Constellation and Talents readings attach
+    /// to it while the header still looks the same.
+    current: Option<(Identity, Vec<i64>)>,
+    /// Constellation/Talents readings seen before an Attributes read for
+    /// their header, attached when it arrives.
+    pending: Vec<(Tab, TabData, Vec<i64>)>,
     /// Fingerprints of character screens recorded this session, so a
     /// screen that drifts back and forth is saved once.
     recorded_screens: Vec<Vec<i64>>,
@@ -251,13 +267,14 @@ impl Session {
             let (w, h) = self.profile.supported_size;
             self.set_state(State::Watching, format!("Watching {} ({w}x{h})", self.profile.name));
         }
-        let Ok([panel, left, column]) = <[RgbaImage; 3]>::try_from(crops) else {
+        let Ok([panel, icon, tabs, column, header_name]) = <[RgbaImage; 5]>::try_from(crops) else {
             log::error!("capture delivered the wrong number of crops");
             return;
         };
         self.on_panel(panel);
-        let composite = self.profile.character.stack(&left, &column);
-        self.on_character_screen(composite);
+        let composite = self.profile.character.stack(&icon, &tabs, &column);
+        let header_print = self.profile.character.header_name_print(&header_name);
+        self.on_character_screen(composite, header_print);
     }
 
     fn on_panel(&mut self, sample: RgbaImage) {
@@ -360,27 +377,28 @@ impl Session {
         }
     }
 
-    fn on_character_screen(&mut self, sample: RgbaImage) {
+    fn on_character_screen(&mut self, sample: RgbaImage, header_print: Vec<i64>) {
         let fingerprint = self.profile.character.fingerprint(&sample);
-        if let Some((held, frames)) = &mut self.character_hold {
+        if let Some((held, frames, latest_header)) = &mut self.character_hold {
             if crate::detect::within(held, &fingerprint, CHARACTER_TOLERANCE) {
                 frames.push(sample);
+                *latest_header = header_print;
                 if frames.len() < CHARACTER_HOLD_FRAMES {
                     return;
                 }
-                let (_, frames) = self.character_hold.take().expect("hold present");
-                return self.read_character_frames(frames);
+                let (_, frames, header) = self.character_hold.take().expect("hold present");
+                return self.read_character_frames(frames, header);
             }
             // The screen changed: read what was gathered, then watch the new one.
-            let (_, frames) = self.character_hold.take().expect("hold present");
-            self.read_character_frames(frames);
+            let (_, frames, header) = self.character_hold.take().expect("hold present");
+            self.read_character_frames(frames, header);
         }
         if self.character_detector.observe(&sample).is_some() {
-            self.character_hold = Some((fingerprint, vec![sample]));
+            self.character_hold = Some((fingerprint, vec![sample], header_print));
         }
     }
 
-    fn read_character_frames(&mut self, frames: Vec<RgbaImage>) {
+    fn read_character_frames(&mut self, frames: Vec<RgbaImage>, header_print: Vec<i64>) {
         // A screen switch fades the column in; frames from before the fade
         // would blank the minimum, so keep only those that look like the
         // last one.
@@ -415,13 +433,11 @@ impl Session {
         // text: the small header is read with noise while untrained, and
         // that must not turn one screen into ten samples.
         let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
-        let who = crate::games::genshin::character::parse_header(&text.header)
-            .map(|id| id.key)
-            .unwrap_or_else(|_| text.header.chars().filter(char::is_ascii_alphabetic).take(6).collect());
+        let header = header_print.iter().map(|v| (v / 16).to_string()).collect::<Vec<_>>().join(".");
         let signature = match tab {
             Tab::Attributes => format!("{tab:?}|{}|{}", text.name.trim(), digits(&text.level)),
-            Tab::Constellation => format!("{tab:?}|{who}"),
-            Tab::Talents => format!("{tab:?}|{who}|{}", text.talents.iter().map(|t| digits(t)).collect::<Vec<_>>().join(",")),
+            Tab::Constellation => format!("{tab:?}|{header}"),
+            Tab::Talents => format!("{tab:?}|{header}|{}", text.talents.iter().map(|t| digits(t)).collect::<Vec<_>>().join(",")),
         };
         if self.last_character_screen.as_deref() == Some(signature.as_str()) {
             return;
@@ -441,20 +457,48 @@ impl Session {
             }
             Err(e) => return self.reject(format!("{e} — text: {text:?}"), &composite),
         };
-        let key = reading.who.key.clone();
+        log::info!("character {tab:?}: {:?} in {}ms", reading.data, started.elapsed().as_millis());
+        match reading.who {
+            Some(who) => {
+                // Attributes: this is now the current character; anything
+                // read under the same header before this attaches to it.
+                self.current = Some((who.clone(), header_print.clone()));
+                self.apply(&who, reading.data);
+                let (mine, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
+                    .into_iter()
+                    .partition(|(_, _, print)| crate::detect::within(print, &header_print, HEADER_TOLERANCE));
+                self.pending = others;
+                for (_, data, _) in mine {
+                    self.apply(&who, data);
+                }
+            }
+            None => match &self.current {
+                Some((who, print)) if crate::detect::within(print, &header_print, HEADER_TOLERANCE) => {
+                    let who = who.clone();
+                    self.apply(&who, reading.data);
+                }
+                _ => {
+                    log::info!("character {tab:?} read before Attributes; holding until they are");
+                    self.current = None;
+                    self.pending.push((tab, reading.data, header_print));
+                    self.pending.truncate(24);
+                    (self.sink)(Event::CharacterUnidentified { tab });
+                }
+            },
+        }
+    }
+
+    /// Records one tab's data for a character and writes the entry once
+    /// all three tabs are in.
+    fn apply(&mut self, who: &Identity, data: TabData) {
+        let key = who.key.clone();
         let draft = self.drafts.entry(key.clone()).or_default();
-        draft.display = reading.who.display.clone();
-        match reading.data {
+        draft.display = who.display.clone();
+        match data {
             TabData::Attributes { level, ascension } => draft.level = Some((level, ascension)),
             TabData::Constellation { count } => draft.constellation = Some(count),
             TabData::Talents { auto, skill, burst, .. } => draft.talents = Some(Talent { auto, skill, burst }),
         }
-        log::info!(
-            "character {} ({key}) {tab:?}: {:?} in {}ms",
-            reading.who.display,
-            reading.data,
-            started.elapsed().as_millis()
-        );
         let draft = draft.clone();
         (self.sink)(Event::CharacterProgress {
             key: key.clone(),
@@ -552,7 +596,8 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
     let profile = session.profile;
     let session = Arc::new(Mutex::new(session));
 
-    let rects = vec![profile.panel, profile.character.left, profile.character.column];
+    let c = &profile.character;
+    let rects = vec![profile.panel, c.icon, c.tabs_strip, c.column, c.header_name];
     while !stop.load(Ordering::Relaxed) {
         let on_frame: FrameSink = {
             let session = Arc::clone(&session);

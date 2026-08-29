@@ -96,8 +96,12 @@ fn corpus_accuracy() {
             match read_character_screen(recognizer.as_ref(), &GENSHIN, tab, &composite) {
                 Err(e) => char_failures.push(format!("{id}: ocr error {e}")),
                 Ok(text) => match character::read(&GENSHIN.character, tab, &text, &composite) {
-                    Ok(got) if got.who.key == expected_key && got.data == expected => char_perfect += 1,
-                    Ok(got) => char_failures.push(format!("{id}: got {} {:?}\n      expected {expected_key} {expected:?}", got.who.key, got.data)),
+                    Ok(got) if got.who.as_ref().is_none_or(|w| w.key == expected_key) && got.data == expected => char_perfect += 1,
+                    Ok(got) => char_failures.push(format!(
+                        "{id}: got {} {:?}\n      expected {expected_key} {expected:?}",
+                        got.who.as_ref().map_or("-", |w| w.key.as_str()),
+                        got.data
+                    )),
                     Err(e) => char_failures.push(format!("{id}: {e}\n      text: {text:?}")),
                 },
             }

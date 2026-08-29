@@ -14,14 +14,13 @@ use super::weapon::{gate, parse_level};
 
 pub const ELEMENTS: &[&str] = &["Anemo", "Geo", "Electro", "Dendro", "Hydro", "Pyro", "Cryo"];
 
-/// `Pyro / Bennett` → identity.
-pub fn parse_header(header: &str) -> Result<Identity, ParseError> {
-    let not_a_character = || ParseError::NotACharacter(header.to_string());
-    let (element, name) = header.split_once('/').ok_or_else(not_a_character)?;
-    let element = vocab::snap_element(element).ok_or_else(not_a_character)?;
+/// Who the Attributes tab is about: the column name snapped to the
+/// character list, else the elemental Traveler (their name is player-chosen).
+pub fn identify(screen: &CharacterScreen, name: &str, composite: &RgbaImage) -> Result<Identity, ParseError> {
+    let element = screen.element(composite).ok_or_else(|| ParseError::NotACharacter("no element badge".into()))?;
     let name = name.trim();
     if name.is_empty() {
-        return Err(not_a_character());
+        return Err(ParseError::NotACharacter("no name in the column".into()));
     }
     let key = vocab::snap_character(name).map(str::to_string).unwrap_or_else(|| format!("Traveler{element}"));
     Ok(Identity { key, display: name.to_string(), element: element.to_string() })
@@ -53,18 +52,13 @@ pub fn parse_talent(s: &str) -> Result<u8, ParseError> {
 
 pub fn read(screen: &CharacterScreen, tab: Tab, text: &CharacterText, composite: &RgbaImage) -> Result<Reading, ParseError> {
     let c = &text.confidence;
-    gate("header", c.header)?;
-    let mut who = parse_header(&text.header)?;
-    // The Attributes column repeats the name in a larger face; when it
-    // snaps to a known character it outranks the header's reading. The
-    // Traveler's column shows the player's name, which snaps to nothing,
-    // so the header's elemental key stands.
-    if tab == Tab::Attributes && c.name >= crate::ocr::MIN_CONFIDENCE {
-        if let Some(key) = vocab::snap_character(&text.name) {
-            who.key = key.to_string();
-            who.display = text.name.trim().to_string();
+    let who = match tab {
+        Tab::Attributes => {
+            gate("name", c.name)?;
+            Some(identify(screen, &text.name, composite)?)
         }
-    }
+        _ => None,
+    };
     let data = match tab {
         Tab::Attributes => {
             gate("level", c.level)?;
@@ -142,40 +136,36 @@ mod tests {
         if GENSHIN.character.is_composite(&img) { img } else { GENSHIN.character.composite(&img) }
     }
 
-    #[test]
-    fn transitional_screens_are_not_settled() {
-        let s = &GENSHIN.character;
-        assert!(s.settled(Tab::Attributes, &composite("character-attributes.png")));
-        assert!(s.settled(Tab::Talents, &composite("composite-talents-mona.png")));
-        let blank = RgbaImage::from_pixel(520, 1340, image::Rgba([20, 20, 20, 255]));
-        assert!(!s.settled(Tab::Attributes, &blank));
-        assert!(!s.settled(Tab::Talents, &blank));
-        assert!(s.settled(Tab::Constellation, &composite("character-constellation.png")));
-        assert!(!s.settled(Tab::Constellation, &composite("composite-constellation-fading.png")), "a fading panel is not settled");
-        assert!(!s.settled(Tab::Constellation, &composite("composite-constellation-animating.png")), "nodes still animating in");
+    fn text(name: &str, level: &str, talents: [&str; 3]) -> CharacterText {
+        CharacterText {
+            name: name.into(),
+            level: level.into(),
+            talents: talents.map(str::to_string),
+            confidence: CharacterConfidence::uniform(1.0),
+        }
     }
 
     #[test]
-    fn talent_levels_are_located_per_screen() {
+    fn element_comes_from_the_badge() {
         let s = &GENSHIN.character;
-        // Bennett: no alternate sprint, short names — the nominal rows.
-        let b = s.talent_boxes(&composite("character-talents.png"));
-        assert!(b.iter().zip(&s.talents).all(|(got, nominal)| got.rect.y.abs_diff(nominal.rect.y) <= 8), "{b:?}");
-        // Mona: "Illusory Torrent" (no level) sits third, pushing the burst
-        // level to the fourth row.
-        let m = s.talent_boxes(&composite("composite-talents-mona.png"));
-        assert!(m[0].rect.y.abs_diff(612) <= 8 && m[1].rect.y.abs_diff(704) <= 8 && m[2].rect.y.abs_diff(887) <= 8, "{m:?}");
-        assert_eq!([0, 1, 2].map(|i| is_boosted(m[i].rect, &composite("composite-talents-mona.png"))), [false, false, false]);
+        assert_eq!(s.element(&composite("character-attributes.png")), Some("Pyro"));
+        assert_eq!(s.element(&composite("character-talents-c6.png")), Some("Pyro"));
+        assert_eq!(s.element(&composite("composite-talents-mona.png")), Some("Hydro"));
+        assert_eq!(s.element(&composite("composite-talents-zhongli.png")), Some("Geo"));
+        assert_eq!(s.element(&composite("composite-constellation-animating.png")), Some("Electro"));
+        let black = RgbaImage::from_pixel(1920, 1080, image::Rgba([0, 0, 0, 255]));
+        assert_eq!(s.element(&s.composite(&black)), None);
     }
 
     #[test]
-    fn header_identifies_characters_and_the_traveler() {
-        let b = parse_header("Pyro / Bennett").unwrap();
+    fn column_name_identifies_characters_and_the_traveler() {
+        let s = &GENSHIN.character;
+        let a = composite("character-attributes.png");
+        let b = identify(s, "Bennett", &a).unwrap();
         assert_eq!((b.key.as_str(), b.element.as_str(), b.display.as_str()), ("Bennett", "Pyro", "Bennett"));
-        assert_eq!(parse_header("Anemo / Eros").unwrap().key, "TravelerAnemo");
-        assert_eq!(parse_header("Electro/ Kujou Sara").unwrap().key, "KujouSara");
-        assert!(matches!(parse_header("Bennett"), Err(ParseError::NotACharacter(_))));
-        assert!(matches!(parse_header("Fire / Bennett"), Err(ParseError::NotACharacter(_))));
+        assert_eq!(identify(s, "Eros", &a).unwrap().key, "TravelerPyro");
+        assert_eq!(identify(s, "Kujou Sara", &a).unwrap().key, "KujouSara");
+        assert!(matches!(identify(s, "", &a), Err(ParseError::NotACharacter(_))));
     }
 
     #[test]
@@ -189,33 +179,62 @@ mod tests {
 
     #[test]
     fn tabs_are_detected_from_the_glow() {
-        assert_eq!(GENSHIN.character.active_tab(&composite("character-attributes.png")), Some(Tab::Attributes));
-        assert_eq!(GENSHIN.character.active_tab(&composite("character-constellation.png")), Some(Tab::Constellation));
-        assert_eq!(GENSHIN.character.active_tab(&composite("character-talents.png")), Some(Tab::Talents));
-        assert_eq!(GENSHIN.character.active_tab(&composite("character-talents-c6.png")), Some(Tab::Talents));
+        let s = &GENSHIN.character;
+        assert_eq!(s.active_tab(&composite("character-attributes.png")), Some(Tab::Attributes));
+        assert_eq!(s.active_tab(&composite("character-constellation.png")), Some(Tab::Constellation));
+        assert_eq!(s.active_tab(&composite("character-talents.png")), Some(Tab::Talents));
+        assert_eq!(s.active_tab(&composite("character-talents-c6.png")), Some(Tab::Talents));
+        assert_eq!(s.active_tab(&composite("composite-talents-mona.png")), Some(Tab::Talents));
         let black = RgbaImage::from_pixel(1920, 1080, image::Rgba([0, 0, 0, 255]));
-        assert_eq!(GENSHIN.character.active_tab(&GENSHIN.character.composite(&black)), None);
+        assert_eq!(s.active_tab(&s.composite(&black)), None);
     }
 
     #[test]
     fn fingerprint_tells_tabs_apart_but_ignores_particles() {
+        use crate::detect::within;
         let s = &GENSHIN.character;
         let a = composite("character-attributes.png");
         let c = composite("character-constellation.png");
         let t = composite("character-talents.png");
-        use crate::detect::within;
         let x = composite("character-talents-c6.png");
         assert!(!within(&s.fingerprint(&a), &s.fingerprint(&c), 40));
         assert!(!within(&s.fingerprint(&c), &s.fingerprint(&t), 40));
         assert!(!within(&s.fingerprint(&t), &s.fingerprint(&x), 40), "Bennett vs Xinyan talents");
         // A few drifting white particles must not count as a new screen.
         let mut twinkle = t.clone();
-        for (i, (x, y)) in [(140u32, 40u32), (100, 580), (300, 660), (250, 620), (400, 1200)].into_iter().enumerate() {
+        for (i, (x, y)) in [(60u32, 200u32), (100, 430), (300, 510), (250, 470), (200, 1000)].into_iter().enumerate() {
             for dx in 0..3 {
                 twinkle.put_pixel(x + i as u32 + dx, y, image::Rgba([255, 255, 255, 255]));
             }
         }
         assert!(within(&s.fingerprint(&t), &s.fingerprint(&twinkle), 40));
+    }
+
+    #[test]
+    fn transitional_screens_are_not_settled() {
+        let s = &GENSHIN.character;
+        assert!(s.settled(Tab::Attributes, &composite("character-attributes.png")));
+        assert!(s.settled(Tab::Talents, &composite("composite-talents-mona.png")));
+        assert!(s.settled(Tab::Constellation, &composite("character-constellation.png")));
+        let (w, h) = s.composite_size();
+        let blank = RgbaImage::from_pixel(w, h, image::Rgba([20, 20, 20, 255]));
+        assert!(!s.settled(Tab::Attributes, &blank));
+        assert!(!s.settled(Tab::Talents, &blank));
+        assert!(!s.settled(Tab::Constellation, &composite("composite-constellation-fading.png")), "a fading panel is not settled");
+        assert!(!s.settled(Tab::Constellation, &composite("composite-constellation-animating.png")), "nodes still animating in");
+    }
+
+    #[test]
+    fn talent_levels_are_located_per_screen() {
+        let s = &GENSHIN.character;
+        // Bennett: no alternate sprint, short names — the nominal rows.
+        let b = s.talent_boxes(&composite("character-talents.png"));
+        assert!(b.iter().zip(&s.talents).all(|(got, nominal)| got.rect.y.abs_diff(nominal.rect.y) <= 8), "{b:?}");
+        // Mona: "Illusory Torrent" (no level) sits third, pushing the burst
+        // level to the fourth row.
+        let m = s.talent_boxes(&composite("composite-talents-mona.png"));
+        assert!(m[0].rect.y.abs_diff(458) <= 8 && m[1].rect.y.abs_diff(549) <= 8 && m[2].rect.y.abs_diff(732) <= 8, "{m:?}");
+        assert_eq!([0, 1, 2].map(|i| is_boosted(m[i].rect, &composite("composite-talents-mona.png"))), [false, false, false]);
     }
 
     #[test]
@@ -236,43 +255,15 @@ mod tests {
 
     #[test]
     fn talents_tab_removes_the_boost() {
-        let text = CharacterText {
-            header: "Pyro / Xinyan".into(),
-            name: String::new(),
-            level: String::new(),
-            talents: ["Lv. 1".into(), "Lv. 4".into(), "Lv. 4".into()],
-            confidence: CharacterConfidence::uniform(1.0),
-        };
-        let r = read(&GENSHIN.character, Tab::Talents, &text, &composite("character-talents-c6.png")).unwrap();
-        assert_eq!(r.who.key, "Xinyan");
+        let r = read(&GENSHIN.character, Tab::Talents, &text("", "", ["Lv. 1", "Lv. 4", "Lv. 4"]), &composite("character-talents-c6.png")).unwrap();
+        assert_eq!(r.who, None);
         assert_eq!(r.data, TabData::Talents { auto: 1, skill: 1, burst: 1, boosted: [false, true, true] });
     }
 
     #[test]
-    fn column_name_outranks_a_garbled_header_on_attributes() {
-        let text = CharacterText {
-            header: "Geo/ongli 1".into(),
-            name: "Zhongli".into(),
-            level: "Level 80 / 80".into(),
-            talents: Default::default(),
-            confidence: CharacterConfidence::uniform(1.0),
-        };
-        let r = read(&GENSHIN.character, Tab::Attributes, &text, &composite("character-attributes.png")).unwrap();
-        assert_eq!(r.who.key, "Zhongli");
-        let traveler = CharacterText { header: "Geo / Eros".into(), name: "Eros".into(), ..text };
-        assert_eq!(read(&GENSHIN.character, Tab::Attributes, &traveler, &composite("character-attributes.png")).unwrap().who.key, "TravelerGeo");
-    }
-
-    #[test]
-    fn attributes_tab_reads_level_and_cap() {
-        let text = CharacterText {
-            header: "Pyro / Bennett".into(),
-            name: "Bennett".into(),
-            level: "Level 70 / 70".into(),
-            talents: Default::default(),
-            confidence: CharacterConfidence::uniform(1.0),
-        };
-        let r = read(&GENSHIN.character, Tab::Attributes, &text, &composite("character-attributes.png")).unwrap();
+    fn attributes_tab_reads_identity_level_and_cap() {
+        let r = read(&GENSHIN.character, Tab::Attributes, &text("Bennett", "Level 70 / 70", ["", "", ""]), &composite("character-attributes.png")).unwrap();
+        assert_eq!(r.who.as_ref().map(|w| w.key.as_str()), Some("Bennett"));
         assert_eq!(r.data, TabData::Attributes { level: 70, ascension: 4 });
     }
 }

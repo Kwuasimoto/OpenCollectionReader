@@ -25,8 +25,8 @@ fn main() {
                 stop.store(true, Ordering::Relaxed);
                 return;
             }
-            let [panel, left, column]: [image::RgbaImage; 3] = crops.try_into().expect("three crops");
-            let composite = GENSHIN.character.stack(&left, &column);
+            let [panel, icon, tabs, column, _header]: [image::RgbaImage; 5] = crops.try_into().expect("five crops");
+            let composite = GENSHIN.character.stack(&icon, &tabs, &column);
             panel.save(out.join(format!("frame{n}-panel.png"))).unwrap();
             composite.save(out.join(format!("frame{n}-composite.png"))).unwrap();
             let tab = GENSHIN.character.active_tab(&composite);
@@ -35,7 +35,8 @@ fn main() {
             *n += 1;
         })
     };
-    let rects = vec![GENSHIN.panel, GENSHIN.character.left, GENSHIN.character.column];
+    let c = &GENSHIN.character;
+    let rects = vec![GENSHIN.panel, c.icon, c.tabs_strip, c.column, c.header_name];
     if let Err(e) = run_capture(&GENSHIN, stop, Duration::from_millis(100), rects, sink) {
         eprintln!("capture: {e}");
     }

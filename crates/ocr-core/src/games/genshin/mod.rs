@@ -68,25 +68,29 @@ pub static GENSHIN: GameProfile = GameProfile {
     model: include_bytes!("../../../../../models/genshin.onnx"),
     charset: include_str!("../../../../../models/genshin.charset.txt"),
     // Character screen, measured on fixtures/screens/character-*.png. The
-    // composite stacks the left strip (0,0)-(480,540) over the right column
-    // (1400,100)-(1920,900): column points shift by (-1400, +440).
+    // composite stacks the element badge (35,10)-(125,90), the tab strip
+    // (100,130)-(480,460) and the right column (1440,120)-(1810,900):
+    // column points shift by (-1440, +290).
     character: CharacterScreen {
-        left: Rect::new(0, 0, 480, 540),
-        column: Rect::new(1400, 100, 520, 800),
-        // Ends before the `Q` key badge at x≈478.
-        header: region(125, 20, 345, 62, Ground::Header, Font::CharName),
-        tab_x_range: (100, 480),
-        tabs: [(Tab::Attributes, 155), (Tab::Constellation, 363), (Tab::Talents, 433)],
-        name: region(62, 568, 340, 42, Ground::Header, Font::CharName),
-        level: region(62, 645, 340, 40, Ground::Header, Font::CharLevel),
-        nodes: [(120, 718), (172, 828), (210, 938), (208, 1050), (173, 1160), (100, 1272)],
+        icon: Rect::new(35, 10, 90, 80),
+        tabs_strip: Rect::new(100, 130, 380, 330),
+        column: Rect::new(1440, 120, 370, 780),
+        header_name: Rect::new(240, 20, 240, 62),
+        badge: (40, 37, 16),
+        // Badge interior hue per element, measured over 120 recordings.
+        element_hues: &[("Pyro", 20), ("Geo", 44), ("Dendro", 90), ("Anemo", 181), ("Cryo", 189), ("Hydro", 211), ("Electro", 266)],
+        tab_x_range: (0, 380),
+        tabs: [(Tab::Attributes, 105), (Tab::Constellation, 313), (Tab::Talents, 383)],
+        name: region(22, 418, 340, 42, Ground::Header, Font::CharName),
+        level: region(22, 495, 340, 40, Ground::Header, Font::CharLevel),
+        nodes: [(80, 568), (132, 678), (170, 788), (168, 900), (133, 1010), (60, 1122)],
         talents: [
-            region(200, 608, 100, 28, Ground::Header, Font::Talent),
-            region(200, 699, 100, 28, Ground::Header, Font::Talent),
-            region(200, 791, 100, 28, Ground::Header, Font::Talent),
+            region(160, 458, 100, 28, Ground::Header, Font::Talent),
+            region(160, 549, 100, 28, Ground::Header, Font::Talent),
+            region(160, 641, 100, 28, Ground::Header, Font::Talent),
         ],
-        // Icons start at x≈305; the level text is right-aligned at ~295.
-        talent_search: Rect::new(200, 570, 98, 480),
+        // Icons start at x≈265; the level text is right-aligned at ~255.
+        talent_search: Rect::new(160, 420, 98, 480),
     },
     parse: parse::parse,
     parse_weapon: weapon::parse,

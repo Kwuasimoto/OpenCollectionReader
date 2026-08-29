@@ -32,8 +32,9 @@ type ArtifactForm = {
 };
 
 type CharacterForm = {
-  /** Header as shown: `Pyro / Bennett`. */
-  header: string;
+  /** Column name as shown on the Attributes tab; empty on the other tabs. */
+  name: string;
+  element: string;
   tab: Tab;
   key: string;
   levelShown: string;
@@ -77,7 +78,7 @@ function emptyArtifactForm(): ArtifactForm {
 }
 
 function emptyCharacterForm(): CharacterForm {
-  return { header: "", tab: "attributes", key: "", levelShown: "", constellation: "0", talentsShown: ["", "", ""], boosted: [false, false, false] };
+  return { name: "", element: "", tab: "attributes", key: "", levelShown: "", constellation: "0", talentsShown: ["", "", ""], boosted: [false, false, false] };
 }
 
 function characterFormFrom(draft: SampleDraft, label: Label | null): CharacterForm {
@@ -85,8 +86,9 @@ function characterFormFrom(draft: SampleDraft, label: Label | null): CharacterFo
   const t = draft.characterText;
   const r = draft.reading;
   f.tab = label?.tab ?? draft.tab ?? "attributes";
-  f.header = label?.name ?? t?.header ?? "";
-  f.key = label?.characterKey ?? r?.who.key ?? "";
+  f.name = label?.name ?? (f.tab === "attributes" ? (t?.name ?? "") : "");
+  f.element = label?.element ?? draft.element ?? "";
+  f.key = label?.characterKey ?? r?.who?.key ?? "";
   if (label) {
     f.levelShown = label.levelShown ?? "";
     f.constellation = String(label.constellation ?? 0);
@@ -115,8 +117,9 @@ function characterLabel(id: string, f: CharacterForm): Label {
     id,
     kind: "character",
     tab: f.tab,
-    name: f.header.trim(),
+    name: f.tab === "attributes" ? f.name.trim() : "",
     characterKey: f.key,
+    element: f.element,
     negative: false,
     artifact: null,
     levelShown: f.tab === "attributes" ? f.levelShown.trim() : "",
@@ -127,7 +130,8 @@ function characterLabel(id: string, f: CharacterForm): Label {
 }
 
 function validateCharacter(f: CharacterForm): string | null {
-  if (!f.header.includes("/")) return "header must look like Pyro / Bennett";
+  if (!f.element) return "element is required";
+  if (f.tab === "attributes" && !f.name.trim()) return "name (as shown in the column) is required";
   if (!f.key) return "character is required";
   if (f.tab === "attributes" && !parseLevelShown(f.levelShown)) return "level must look like 70 / 70 with a cap of 20, 40, 50, 60, 70, 80 or 90";
   if (f.tab === "constellation" && !(Number(f.constellation) >= 0 && Number(f.constellation) <= 6)) return "constellation must be 0–6";
@@ -416,7 +420,7 @@ export function Review() {
 
   const modelRead = draft
     ? kind === "character" && draft.characterText
-      ? [draft.characterText.header, draft.characterText.name, draft.characterText.level, ...draft.characterText.talents]
+      ? [draft.characterText.name, draft.characterText.level, ...draft.characterText.talents]
       : kind === "weapon" && draft.weaponText
       ? [
           draft.weaponText.name,
@@ -504,11 +508,26 @@ export function Review() {
 
           {kind === "character" ? (
             <>
-              <label className={labelCls}>
-                Header (as shown, e.g. Pyro / Bennett)
-                <input value={characterForm.header} onChange={(e) => setCharacterForm({ ...characterForm, header: e.target.value })} className={`${field} mt-1 w-full`} />
-              </label>
               <div className="grid grid-cols-2 gap-2">
+                <label className={labelCls}>
+                  Element (from the badge)
+                  <select value={characterForm.element} onChange={(e) => setCharacterForm({ ...characterForm, element: e.target.value })} className={`${field} mt-1 w-full`}>
+                    <option value="">—</option>
+                    {vocab?.elements.map((el) => (
+                      <option key={el} value={el}>
+                        {el}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {characterForm.tab === "attributes" ? (
+                  <label className={labelCls}>
+                    Name (as shown in the column)
+                    <input value={characterForm.name} onChange={(e) => setCharacterForm({ ...characterForm, name: e.target.value })} className={`${field} mt-1 w-full`} />
+                  </label>
+                ) : (
+                  <div className={`${labelCls} self-end pb-2`}>name only on Attributes</div>
+                )}
                 <label className={labelCls}>
                   Tab
                   <select value={characterForm.tab} onChange={(e) => setCharacterForm({ ...characterForm, tab: e.target.value as Tab })} className={`${field} mt-1 w-full`}>

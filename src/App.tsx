@@ -105,6 +105,9 @@ export default function App() {
           setLast({ kind: "character", name: e.name, character: e.character });
           setCharacterCount(e.totalCount);
           break;
+        case "character-unidentified":
+          setLastRejected(`${e.tab} read before this character's Attributes tab — open Attributes and it will attach`);
+          break;
         case "rejected":
           setLastRejected(e.reason);
           break;

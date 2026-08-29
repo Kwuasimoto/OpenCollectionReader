@@ -62,11 +62,15 @@ pub struct Label {
     pub secondary_label: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub secondary_value: String,
-    /// Character screens: which tab, who, and the shown strings per tab.
+    /// Character screens: which tab, who (key + element from the badge),
+    /// and the shown strings per tab. `name` is the column name on the
+    /// Attributes tab (the other tabs show none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<Tab>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub character_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub element: String,
     /// `70 / 70` as the Attributes tab shows it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub level_shown: String,
@@ -154,6 +158,8 @@ pub struct SampleDraft {
     pub character_text: Option<CharacterText>,
     pub reading: Option<Reading>,
     pub constellation: Option<u8>,
+    /// Element from the badge colour.
+    pub element: Option<String>,
     /// What the model read with the artifact regions (Bag panels; empty
     /// for character screens; its `slot` decides the kind).
     pub text: PanelText,
@@ -197,6 +203,7 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
             None => (None, Some("no data tab is open on this screen".to_string())),
         };
         let constellation = Some(character::count_constellations(&GENSHIN.character, &panel));
+        let element = GENSHIN.character.element(&panel).map(str::to_string);
         return Ok(SampleDraft {
             id,
             image,
@@ -206,6 +213,7 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
             character_text: Some(ct),
             reading,
             constellation,
+            element,
             text: empty_panel_text(),
             artifact: None,
             weapon_text: None,
@@ -243,6 +251,7 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
         character_text: None,
         reading: None,
         constellation: None,
+        element: None,
         text,
         artifact,
         weapon_text,

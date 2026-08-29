@@ -213,8 +213,8 @@ def generate(font_path: str, count: int, seed: int) -> list[tuple[Image.Image, s
     # Character screen: header `Element / Name`, `Level n / cap` with a dim
     # cap, `Lv. n` talent lines. ~9% on top.
     for _ in range(int(count * 0.03)):
-        text = f"{rng.choice(ELEMENTS)} / {rng.choice(characters)}"
-        add("CharName", r.line(text, 26, 62, x0=8), text)
+        text = rng.choice(characters)
+        add("CharName", r.line(text, 34, 42, x0=4), text)
     for _ in range(int(count * 0.03)):
         cap = rng.choice(LEVEL_CAPS)
         level = cap if rng.random() < 0.5 else rng.randint(1, cap)

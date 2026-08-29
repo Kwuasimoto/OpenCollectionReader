@@ -34,9 +34,10 @@ export type Character = {
   ascension: number;
   talent: { auto: number; skill: number; burst: number };
 };
-export type CharacterText = { header: string; name: string; level: string; talents: [string, string, string] };
+export type CharacterText = { name: string; level: string; talents: [string, string, string] };
 export type Reading = {
-  who: { key: string; display: string; element: string };
+  /** Known on the Attributes tab only. */
+  who: { key: string; display: string; element: string } | null;
   data:
     | { tab: "attributes"; level: number; ascension: number }
     | { tab: "constellation"; count: number }
@@ -57,6 +58,7 @@ export type Label = {
   secondaryValue?: string;
   tab?: Tab | null;
   characterKey?: string;
+  element?: string;
   levelShown?: string;
   constellation?: number | null;
   talentsShown?: [string, string, string];
@@ -93,6 +95,8 @@ export type SampleDraft = {
   reading: Reading | null;
   /** Ring count of the six nodes, whatever tab is open. */
   constellation: number | null;
+  /** Element from the badge colour. */
+  element: string | null;
   text: PanelText;
   artifact: import("./events").Artifact | null;
   weaponText: WeaponText | null;

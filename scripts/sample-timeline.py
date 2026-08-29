@@ -22,14 +22,14 @@ STAMP = re.compile(r"^\[(\d{4}-\d{2}-\d{2})\]\[(\d{2}:\d{2}:\d{2})\]\[(\w+)\]\[[
 
 def tab_of(path: Path) -> str:
     im = Image.open(path).convert("RGB")
-    if im.size != (520, 1340):
+    if im.size != (380, 1190):
         return "panel"
     px = im.load()
     lit = []
-    for name, y in (("attributes", 155), ("constellation", 363), ("talents", 433)):
+    for name, y in (("attributes", 105), ("constellation", 313), ("talents", 383)):
         n = 0
         for yy in range(y - 25, y + 25):
-            for xx in range(100, 480):
+            for xx in range(0, 380):
                 r, g, b = px[xx, yy]
                 if min(r, g, b) > 200:
                     n += 1

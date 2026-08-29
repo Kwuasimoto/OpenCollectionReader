@@ -145,15 +145,12 @@ fn export_character_sample(id: &str, row: &Value, panel: &RgbaImage, out: &mut V
         out.push(Line { id: id.to_string(), region, font: r.font, text, img });
     };
     let shown = |k: &str| row[k].as_str().unwrap_or("").trim().to_string();
-    let header = shown("name");
-    if !header.contains('/') {
-        return Err(format!("header {header:?} is not `Element / Name`"));
-    }
-    push("header", s.header, header.clone());
     match row["tab"].as_str().ok_or("tab missing")? {
         "attributes" => {
-            // The column repeats the name (the player's own for the Traveler).
-            let name = header.split('/').nth(1).unwrap_or("").trim().to_string();
+            let name = shown("name");
+            if name.is_empty() {
+                return Err("name (as shown in the column) missing".into());
+            }
             push("name", s.name, name);
             push("level", s.level, format!("Level {}", shown("levelShown")));
         }
@@ -399,10 +396,7 @@ fn coverage(lines: &[Line]) {
     need.entry(Font::Slot).or_default().extend(vocab::SLOTS.iter().flat_map(|(d, _)| chars(d)));
     need.entry(Font::Big).or_default().extend("0123456789.%,".chars());
     need.entry(Font::Level).or_default().extend("+0123456789".chars());
-    let char_header = need.entry(Font::CharName).or_default();
-    char_header.extend("/".chars());
-    char_header.extend(ocr_core::character::ELEMENTS.iter().flat_map(|e| chars(e)));
-    char_header.extend(vocab::CHARACTER_KEYS.iter().flat_map(|k| chars(k)));
+    need.entry(Font::CharName).or_default().extend(vocab::CHARACTER_KEYS.iter().flat_map(|k| chars(k)));
     need.entry(Font::CharLevel).or_default().extend("Level/0123456789".chars());
     need.entry(Font::Talent).or_default().extend("Lv.0123456789".chars());
 

@@ -88,20 +88,33 @@ pub enum TabData {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Reading {
-    pub who: Identity,
+    /// Known on the Attributes tab (column name + badge); the other tabs
+    /// attach to whichever character's Attributes were read last.
+    pub who: Option<Identity>,
     pub data: TabData,
 }
 
-/// The character screen: two screen rectangles stacked into one composite
-/// sample (left strip with header and tab labels above the right column),
-/// so the recorder, Review tab and training treat it like a panel. Regions
-/// and points below are in composite coordinates.
+/// The character screen. Three screen rectangles are stacked into one
+/// composite sample — the element badge, the tab-label strip, and the
+/// right column (name, level, constellation nodes, talent levels) — so the
+/// recorder, Review tab and training treat it like a panel. The header's
+/// character name is deliberately left out: on the Attributes tab the
+/// column shows it larger, and the other tabs attach to the character
+/// whose Attributes were read last. Regions and points below are in
+/// composite coordinates.
 #[derive(Debug, Clone, Copy)]
 pub struct CharacterScreen {
-    pub left: Rect,
+    /// Screen rectangles, stacked top to bottom in this order.
+    pub icon: Rect,
+    pub tabs_strip: Rect,
     pub column: Rect,
-    /// `Pyro / Bennett`.
-    pub header: Region,
+    /// Screen rectangle of the header's character name: captured only to
+    /// notice a character switch, never read or recorded.
+    pub header_name: Rect,
+    /// Centre and radius of the element badge's coloured interior.
+    pub badge: (u32, u32, u32),
+    /// Element name by badge hue (degrees), nearest wins.
+    pub element_hues: &'static [(&'static str, u16)],
     /// x span of the tab labels and the y centre of each tab's label.
     pub tab_x_range: (u32, u32),
     pub tabs: [(Tab, u32); 3],
@@ -120,68 +133,182 @@ pub struct CharacterScreen {
 
 impl CharacterScreen {
     pub fn composite_size(&self) -> (u32, u32) {
-        (self.left.w.max(self.column.w), self.left.h + self.column.h)
+        (self.icon.w.max(self.tabs_strip.w).max(self.column.w), self.icon.h + self.tabs_strip.h + self.column.h)
     }
 
-    /// Stacks the two crops top to bottom, left-aligned, black elsewhere.
-    pub fn stack(&self, left: &RgbaImage, column: &RgbaImage) -> RgbaImage {
+    /// Stacks the three crops top to bottom, left-aligned, black elsewhere.
+    pub fn stack(&self, icon: &RgbaImage, tabs: &RgbaImage, column: &RgbaImage) -> RgbaImage {
         let (w, h) = self.composite_size();
         let mut out = RgbaImage::from_pixel(w, h, image::Rgba([0, 0, 0, 255]));
-        image::imageops::replace(&mut out, left, 0, 0);
-        image::imageops::replace(&mut out, column, 0, i64::from(self.left.h));
+        image::imageops::replace(&mut out, icon, 0, 0);
+        image::imageops::replace(&mut out, tabs, 0, i64::from(self.icon.h));
+        image::imageops::replace(&mut out, column, 0, i64::from(self.icon.h + self.tabs_strip.h));
         out
     }
 
     /// The composite for a whole frame (tests and fixtures).
     pub fn composite(&self, frame: &RgbaImage) -> RgbaImage {
         let crop = |r: Rect| image::imageops::crop_imm(frame, r.x, r.y, r.w, r.h).to_image();
-        self.stack(&crop(self.left), &crop(self.column))
+        self.stack(&crop(self.icon), &crop(self.tabs_strip), &crop(self.column))
     }
 
     pub fn is_composite(&self, img: &RgbaImage) -> bool {
         (img.width(), img.height()) == self.composite_size()
     }
 
-    /// Whether the tab's own content has finished appearing: the Attributes
-    /// column shows a name, the Talents column shows three level lines.
-    /// A frame caught mid-transition reads as empty text and would only
-    /// pollute the samples.
-    pub fn settled(&self, tab: Tab, img: &RgbaImage) -> bool {
-        match tab {
-            Tab::Attributes => {
-                let r = self.name.rect;
-                let mut white = 0u32;
-                for y in r.y..(r.y + r.h).min(img.height()) {
-                    for x in r.x..(r.x + r.w).min(img.width()) {
-                        let [rr, g, b, _] = img.get_pixel(x, y).0;
-                        if rr.min(g).min(b) > 200 {
-                            white += 1;
-                        }
+    /// Mean hue of the badge interior's saturated pixels, and how many
+    /// there were.
+    fn badge_hue(&self, img: &RgbaImage) -> (f32, u32) {
+        let (cx, cy, r) = self.badge;
+        let (mut sx, mut sy, mut n) = (0f32, 0f32, 0u32);
+        for y in cy.saturating_sub(r)..=(cy + r).min(img.height().saturating_sub(1)) {
+            for x in cx.saturating_sub(r)..=(cx + r).min(img.width().saturating_sub(1)) {
+                let d = ((x as f32 - cx as f32).powi(2) + (y as f32 - cy as f32).powi(2)).sqrt();
+                if d > r as f32 {
+                    continue;
+                }
+                let [rr, g, b, _] = img.get_pixel(x, y).0;
+                let (lo, hi) = (rr.min(g).min(b), rr.max(g).max(b));
+                if hi < 90 || hi - lo < 60 {
+                    continue; // white frame, glyph, or dark
+                }
+                let (rf, gf, bf) = (f32::from(rr), f32::from(g), f32::from(b));
+                let (hi, lo) = (f32::from(hi), f32::from(lo));
+                let h = if hi == rf { (gf - bf) / (hi - lo) } else if hi == gf { 2.0 + (bf - rf) / (hi - lo) } else { 4.0 + (rf - gf) / (hi - lo) };
+                let h = (h * 60.0).rem_euclid(360.0).to_radians();
+                sx += h.cos();
+                sy += h.sin();
+                n += 1;
+            }
+        }
+        (sy.atan2(sx).to_degrees().rem_euclid(360.0), n)
+    }
+
+    /// The element from the badge colour: nearest hue in the table, when
+    /// the badge is on screen at all.
+    pub fn element(&self, img: &RgbaImage) -> Option<&'static str> {
+        let (hue, n) = self.badge_hue(img);
+        if n < 150 {
+            return None;
+        }
+        self.element_hues
+            .iter()
+            .map(|&(name, h)| {
+                let d = (hue - f32::from(h)).abs();
+                (d.min(360.0 - d), name)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, name)| name)
+    }
+
+    /// Which tab is open: the element badge must be present and exactly one
+    /// tab label must glow (≥500 near-white pixels in its band; inactive
+    /// labels have none, the active one 1600–2800 on the fixtures).
+    pub fn active_tab(&self, composite: &RgbaImage) -> Option<Tab> {
+        if self.badge_hue(composite).1 < 150 {
+            return None;
+        }
+        let bright = |x0: u32, y0: u32, x1: u32, y1: u32| -> u32 {
+            let mut n = 0;
+            for y in y0..y1.min(composite.height()) {
+                for x in x0..x1.min(composite.width()) {
+                    let [r, g, b, _] = composite.get_pixel(x, y).0;
+                    if r.min(g).min(b) > 200 {
+                        n += 1;
                     }
                 }
-                white >= 150
             }
+            n
+        };
+        let (x0, x1) = self.tab_x_range;
+        let mut lit = self.tabs.iter().filter(|(_, y)| bright(x0, y.saturating_sub(25), x1, y + 25) >= 500);
+        match (lit.next(), lit.next()) {
+            (Some((tab, _)), None) => Some(*tab),
+            _ => None,
+        }
+    }
+
+    /// Bright-pixel counts of `r` split into 8 column segments, counting
+    /// only white/cream text (low saturation), never a bright scene.
+    fn segments(img: &RgbaImage, r: Rect, min_channel: u8) -> [i64; 8] {
+        let mut seg = [0i64; 8];
+        for y in r.y..(r.y + r.h).min(img.height()) {
+            for x in r.x..(r.x + r.w).min(img.width()) {
+                let [rr, g, b, _] = img.get_pixel(x, y).0;
+                let (lo, hi) = (rr.min(g).min(b), rr.max(g).max(b));
+                if lo > min_channel && hi - lo < 90 {
+                    seg[((x - r.x) * 8 / r.w.max(1)).min(7) as usize] += 1;
+                }
+            }
+        }
+        seg
+    }
+
+    /// Profile of the header's character-name crop (the live frame, not
+    /// the composite) for noticing a character switch; compared with
+    /// [`crate::detect::within`].
+    pub fn header_name_print(&self, crop: &RgbaImage) -> Vec<i64> {
+        Self::segments(crop, Rect::new(0, 0, crop.width(), crop.height()), 120).to_vec()
+    }
+
+    /// Identity of a composite for change detection, compared with a
+    /// tolerance (see [`crate::detect::within`]): the open tab, the badge
+    /// hue, then the text regions in 8 column segments each, then — on the
+    /// Constellation tab only, where they mean something — each node's ring
+    /// brightness in hundredths. Drifting particles move these by a few
+    /// pixels; a different name, level or tab moves them by far more.
+    pub fn fingerprint(&self, img: &RgbaImage) -> Vec<i64> {
+        let tab = self.active_tab(img);
+        let ring = |(cx, cy): (u32, u32)| -> i64 {
+            let (mut sum, mut n) = (0f32, 0u32);
+            for y in cy.saturating_sub(40)..=(cy + 40).min(img.height().saturating_sub(1)) {
+                for x in cx.saturating_sub(40)..=(cx + 40).min(img.width().saturating_sub(1)) {
+                    let d = ((x as f32 - cx as f32).powi(2) + (y as f32 - cy as f32).powi(2)).sqrt();
+                    if (30.0..=40.0).contains(&d) {
+                        let [r, g, b, _] = img.get_pixel(x, y).0;
+                        sum += f32::from(r.max(g).max(b)) / 255.0;
+                        n += 1;
+                    }
+                }
+            }
+            if n == 0 { 0 } else { (sum / n as f32 * 100.0) as i64 }
+        };
+        let mut parts: Vec<i64> = vec![tab.map_or(0, |t| (t as i64 + 1) * 10_000), self.badge_hue(img).0 as i64 * 100];
+        parts.extend(Self::segments(img, self.name.rect, 200));
+        parts.extend(Self::segments(img, self.level.rect, 200));
+        for t in &self.talent_boxes(img) {
+            parts.extend(Self::segments(img, t.rect, 200));
+        }
+        if tab == Some(Tab::Constellation) {
+            parts.extend(self.nodes.map(ring));
+        } else {
+            parts.extend([0i64; 6]);
+        }
+        parts
+    }
+
+    /// Whether the tab's own content has finished appearing: the Attributes
+    /// column shows a name, the Talents column shows three level lines, the
+    /// Constellation nodes show their white glyphs. A frame caught
+    /// mid-transition reads as empty text and would only pollute the samples.
+    pub fn settled(&self, tab: Tab, img: &RgbaImage) -> bool {
+        let white_in = |r: Rect| -> u32 {
+            let mut n = 0u32;
+            for y in r.y..(r.y + r.h).min(img.height()) {
+                for x in r.x..(r.x + r.w).min(img.width()) {
+                    let [rr, g, b, _] = img.get_pixel(x, y).0;
+                    if rr.min(g).min(b) > 200 {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        match tab {
+            Tab::Attributes => white_in(self.name.rect) >= 150,
             Tab::Talents => self.talent_bands(img).len() >= 3,
-            // Every node carries a white glyph (icon or padlock); while the
-            // panel fades in they are dim.
             Tab::Constellation => {
-                let glyph_white: u32 = self
-                    .nodes
-                    .iter()
-                    .map(|&(cx, cy)| {
-                        let mut n = 0u32;
-                        for y in cy.saturating_sub(10)..(cy + 10).min(img.height()) {
-                            for x in cx.saturating_sub(10)..(cx + 10).min(img.width()) {
-                                let [r, g, b, _] = img.get_pixel(x, y).0;
-                                if r.min(g).min(b) > 200 {
-                                    n += 1;
-                                }
-                            }
-                        }
-                        n
-                    })
-                    .sum();
-                glyph_white >= 120
+                self.nodes.iter().map(|&(cx, cy)| white_in(Rect::new(cx.saturating_sub(10), cy.saturating_sub(10), 20, 20))).sum::<u32>() >= 120
             }
         }
     }
@@ -232,99 +359,6 @@ impl CharacterScreen {
             out[i] = Region { rect: Rect::new(nominal.rect.x, y0.saturating_sub(6), nominal.rect.w, h), ..nominal };
         }
         out
-    }
-
-    /// Identity of a composite for change detection, compared with a
-    /// tolerance (see [`crate::detect::within`]): the open tab, then the
-    /// bright-pixel count of each text region split into 8 column segments
-    /// (so names of equal width still differ), then — on the Constellation
-    /// tab only, where they mean something — each node's ring brightness in
-    /// hundredths. Drifting particles move these by a few pixels; a
-    /// different name, level or tab moves them by far more.
-    pub fn fingerprint(&self, img: &RgbaImage) -> Vec<i64> {
-        let tab = self.active_tab(img);
-        // Text is white or cream (low saturation); a bright golden scene
-        // behind it is not, and must not count.
-        let segments = |r: Rect, min_channel: u8| -> [i64; 8] {
-            let mut seg = [0i64; 8];
-            for y in r.y..(r.y + r.h).min(img.height()) {
-                for x in r.x..(r.x + r.w).min(img.width()) {
-                    let [rr, g, b, _] = img.get_pixel(x, y).0;
-                    let (lo, hi) = (rr.min(g).min(b), rr.max(g).max(b));
-                    if lo > min_channel && hi - lo < 90 {
-                        seg[((x - r.x) * 8 / r.w.max(1)).min(7) as usize] += 1;
-                    }
-                }
-            }
-            seg
-        };
-        let ring = |(cx, cy): (u32, u32)| -> i64 {
-            let (mut sum, mut n) = (0f32, 0u32);
-            for y in cy.saturating_sub(40)..=(cy + 40).min(img.height().saturating_sub(1)) {
-                for x in cx.saturating_sub(40)..=(cx + 40).min(img.width().saturating_sub(1)) {
-                    let d = ((x as f32 - cx as f32).powi(2) + (y as f32 - cy as f32).powi(2)).sqrt();
-                    if (30.0..=40.0).contains(&d) {
-                        let [r, g, b, _] = img.get_pixel(x, y).0;
-                        sum += f32::from(r.max(g).max(b)) / 255.0;
-                        n += 1;
-                    }
-                }
-            }
-            if n == 0 { 0 } else { (sum / n as f32 * 100.0) as i64 }
-        };
-        let mut parts: Vec<i64> = vec![tab.map_or(0, |t| (t as i64 + 1) * 10_000)];
-        parts.extend(segments(self.header.rect, 120)); // cream header text
-        parts.extend(segments(self.name.rect, 200));
-        parts.extend(segments(self.level.rect, 200));
-        for t in &self.talent_boxes(img) {
-            parts.extend(segments(t.rect, 200));
-        }
-        if tab == Some(Tab::Constellation) {
-            parts.extend(self.nodes.map(ring));
-        } else {
-            parts.extend([0i64; 6]);
-        }
-        parts
-    }
-
-    /// Which tab is open: the header must hold text and exactly one tab
-    /// label must glow (≥500 near-white pixels in its band; inactive labels
-    /// have none, the active one 1600–2800 on the fixtures).
-    pub fn active_tab(&self, composite: &RgbaImage) -> Option<Tab> {
-        let bright = |x0: u32, y0: u32, x1: u32, y1: u32| -> u32 {
-            let mut n = 0;
-            for y in y0..y1.min(composite.height()) {
-                for x in x0..x1.min(composite.width()) {
-                    let [r, g, b, _] = composite.get_pixel(x, y).0;
-                    if r.min(g).min(b) > 200 {
-                        n += 1;
-                    }
-                }
-            }
-            n
-        };
-        // The header text is warm cream, (211,188,142) on the fixtures, so
-        // it gets its own test: ≥300 pixels with every channel above 120
-        // (the fixtures have ~1000); the tab glow does the discriminating.
-        let h = self.header.rect;
-        let mut header_ink = 0u32;
-        for y in h.y..(h.y + h.h).min(composite.height()) {
-            for x in h.x..(h.x + h.w).min(composite.width()) {
-                let [r, g, b, _] = composite.get_pixel(x, y).0;
-                if r.min(g).min(b) > 120 {
-                    header_ink += 1;
-                }
-            }
-        }
-        if header_ink < 300 {
-            return None;
-        }
-        let (x0, x1) = self.tab_x_range;
-        let mut lit = self.tabs.iter().filter(|(_, y)| bright(x0, y.saturating_sub(25), x1, y + 25) >= 500);
-        match (lit.next(), lit.next()) {
-            (Some((tab, _)), None) => Some(*tab),
-            _ => None,
-        }
     }
 }
 

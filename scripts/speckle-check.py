@@ -18,12 +18,11 @@ from PIL import Image
 DEFAULT_DIR = Path(os.environ.get("APPDATA", "")) / "com.opencollectionreader.app" / "samples"
 # Composite coordinates, matching crates/ocr-core/src/games/genshin/mod.rs.
 REGIONS = {
-    "header": ((125, 20, 345, 62), 120),
-    "name": ((62, 568, 340, 42), 200),
-    "level": ((62, 645, 340, 40), 200),
-    "talent0": ((200, 608, 100, 28), 200),
-    "talent1": ((200, 699, 100, 28), 200),
-    "talent2": ((200, 791, 100, 28), 200),
+    "name": ((22, 418, 340, 42), 200),
+    "level": ((22, 495, 340, 40), 200),
+    "talent0": ((160, 458, 100, 28), 200),
+    "talent1": ((160, 549, 100, 28), 200),
+    "talent2": ((160, 641, 100, 28), 200),
 }
 SPECK_MAX_AREA = 6
 
@@ -59,10 +58,10 @@ def main() -> None:
     files = sorted(src.glob("*.png"))
     if ids:
         files = [f for f in files if f.stem in ids]
-    print(f"{'id':>4} {'header':>14} {'name':>14} {'level':>14} {'talents':>14}   (specks / blobs per region)")
+    print(f"{'id':>4} {'name':>14} {'level':>14} {'talents':>14}   (specks / blobs per region)")
     for f in files:
         im = Image.open(f).convert("RGB")
-        if im.size != (520, 1340):
+        if im.size != (380, 1190):
             continue
         arr = np.asarray(im).astype(int)
         cells = []
