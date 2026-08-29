@@ -433,7 +433,9 @@ impl Session {
         // text: the small header is read with noise while untrained, and
         // that must not turn one screen into ten samples.
         let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
-        let header = header_print.iter().map(|v| (v / 16).to_string()).collect::<Vec<_>>().join(".");
+        // Coarse (bucket 64): sparkles nudge the header profile by a few
+        // pixels and must not make the same screen look new.
+        let header = header_print.iter().map(|v| (v / 64).to_string()).collect::<Vec<_>>().join(".");
         let signature = match tab {
             Tab::Attributes => format!("{tab:?}|{}|{}", text.name.trim(), digits(&text.level)),
             Tab::Constellation => format!("{tab:?}|{header}"),
@@ -478,8 +480,16 @@ impl Session {
                     self.apply(&who, reading.data);
                 }
                 _ => {
-                    log::info!("character {tab:?} read before Attributes; holding until they are");
                     self.current = None;
+                    let already = self
+                        .pending
+                        .iter()
+                        .any(|(t, d, print)| *t == tab && *d == reading.data && crate::detect::within(print, &header_print, HEADER_TOLERANCE));
+                    if already {
+                        log::debug!("character {tab:?} still waiting for Attributes");
+                        return;
+                    }
+                    log::info!("character {tab:?} read before Attributes; holding until they are");
                     self.pending.push((tab, reading.data, header_print));
                     self.pending.truncate(24);
                     (self.sink)(Event::CharacterUnidentified { tab });
