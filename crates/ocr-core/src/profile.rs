@@ -45,6 +45,9 @@ pub enum Kind {
     #[default]
     Artifact,
     Weapon,
+    /// A character-screen composite (never returned by `kind_of`, which
+    /// only sees Bag panels; decided by the sample's size instead).
+    Character,
 }
 
 /// Turns the recognized panel text (plus the pixels, for stars and the

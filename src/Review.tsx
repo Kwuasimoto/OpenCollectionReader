@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   type Kind,
   type Label,
+  type Tab,
   type SampleDraft,
   type SampleSummary,
   type Vocab,
@@ -27,6 +28,17 @@ type ArtifactForm = {
   location: string;
   lock: boolean;
   subs: SubRow[];
+};
+
+type CharacterForm = {
+  /** Header as shown: `Pyro / Bennett`. */
+  header: string;
+  tab: Tab;
+  key: string;
+  levelShown: string;
+  constellation: string;
+  talentsShown: [string, string, string];
+  boosted: [boolean, boolean, boolean];
 };
 
 type WeaponForm = {
@@ -61,6 +73,69 @@ function emptyArtifactForm(): ArtifactForm {
     lock: false,
     subs: [EMPTY_SUB, EMPTY_SUB, EMPTY_SUB, EMPTY_SUB],
   };
+}
+
+function emptyCharacterForm(): CharacterForm {
+  return { header: "", tab: "attributes", key: "", levelShown: "", constellation: "0", talentsShown: ["", "", ""], boosted: [false, false, false] };
+}
+
+function characterFormFrom(draft: SampleDraft, label: Label | null): CharacterForm {
+  const f = emptyCharacterForm();
+  const t = draft.characterText;
+  const r = draft.reading;
+  f.tab = label?.tab ?? draft.tab ?? "attributes";
+  f.header = label?.name ?? t?.header ?? "";
+  f.key = label?.characterKey ?? r?.who.key ?? "";
+  if (label) {
+    f.levelShown = label.levelShown ?? "";
+    f.constellation = String(label.constellation ?? 0);
+    f.talentsShown = label.talentsShown ?? ["", "", ""];
+    f.boosted = label.boosted ?? [false, false, false];
+    return f;
+  }
+  if (r?.data.tab === "attributes") f.levelShown = `${r.data.level} / ${LEVEL_CAPS[r.data.ascension]}`;
+  else if (t) f.levelShown = t.level.match(/(\d+)\s*\/\s*(\d+)/)?.slice(1, 3).join(" / ") ?? "";
+  if (r?.data.tab === "constellation") f.constellation = String(r.data.count);
+  if (r?.data.tab === "talents") {
+    const d = r.data;
+    f.boosted = d.boosted;
+    f.talentsShown = [d.auto + (d.boosted[0] ? 3 : 0), d.skill + (d.boosted[1] ? 3 : 0), d.burst + (d.boosted[2] ? 3 : 0)].map(String) as [string, string, string];
+  } else if (t && f.tab === "talents") {
+    f.talentsShown = t.talents.map((s) => s.match(/(\d+)\s*$/)?.[1] ?? "") as [string, string, string];
+  }
+  return f;
+}
+
+function characterLabel(id: string, f: CharacterForm): Label {
+  return {
+    id,
+    kind: "character",
+    tab: f.tab,
+    name: f.header.trim(),
+    characterKey: f.key,
+    negative: false,
+    artifact: null,
+    levelShown: f.tab === "attributes" ? f.levelShown.trim() : "",
+    constellation: f.tab === "constellation" ? Number(f.constellation) : null,
+    talentsShown: f.tab === "talents" ? (f.talentsShown.map((s) => s.trim()) as [string, string, string]) : ["", "", ""],
+    boosted: f.tab === "talents" ? f.boosted : [false, false, false],
+  };
+}
+
+function validateCharacter(f: CharacterForm): string | null {
+  if (!f.header.includes("/")) return "header must look like Pyro / Bennett";
+  if (!f.key) return "character is required";
+  if (f.tab === "attributes" && !parseLevelShown(f.levelShown)) return "level must look like 70 / 70 with a cap of 20, 40, 50, 60, 70, 80 or 90";
+  if (f.tab === "constellation" && !(Number(f.constellation) >= 0 && Number(f.constellation) <= 6)) return "constellation must be 0–6";
+  if (f.tab === "talents") {
+    for (let i = 0; i < 3; i++) {
+      const shown = Number(f.talentsShown[i]);
+      if (!Number.isInteger(shown) || shown < 1 || shown > 13) return "talent levels must be 1–13 as shown";
+      const base = shown - (f.boosted[i] ? 3 : 0);
+      if (base < 1 || base > 10) return `talent ${i + 1}: ${shown}${f.boosted[i] ? " boosted" : ""} gives a base level outside 1–10`;
+    }
+  }
+  return null;
 }
 
 function emptyWeaponForm(): WeaponForm {
@@ -213,6 +288,7 @@ export function Review() {
   const [kind, setKind] = useState<Kind>("artifact");
   const [artifactForm, setArtifactForm] = useState<ArtifactForm>(emptyArtifactForm());
   const [weaponForm, setWeaponForm] = useState<WeaponForm>(emptyWeaponForm());
+  const [characterForm, setCharacterForm] = useState<CharacterForm>(emptyCharacterForm());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -248,6 +324,7 @@ export function Review() {
       else if (d.artifact) setArtifactForm(artifactFormFrom(d.text.name, d.text.mainValue, d.artifact));
       else setArtifactForm(artifactFormFromText(d));
       setWeaponForm(weaponFormFrom(d, label));
+      setCharacterForm(characterFormFrom(d, label));
     });
     return () => {
       cancelled = true;
@@ -289,6 +366,10 @@ export function Review() {
       const problem = validateWeapon(weaponForm);
       if (problem) return setError(problem);
       label = weaponLabel(current.id, weaponForm);
+    } else if (kind === "character") {
+      const problem = validateCharacter(characterForm);
+      if (problem) return setError(problem);
+      label = characterLabel(current.id, characterForm);
     } else {
       const problem = validateArtifact(artifactForm);
       if (problem) return setError(problem);
@@ -311,13 +392,15 @@ export function Review() {
     return (
       <div className="rounded border border-dashed border-neutral-800 p-4 text-sm text-neutral-500">
         No recorded panels yet. On the Scan tab, tick "Record panels for training", press Start and click through your
-        artifacts or weapons.
+        artifacts, weapons or character tabs.
       </div>
     );
   }
 
   const modelRead = draft
-    ? kind === "weapon" && draft.weaponText
+    ? kind === "character" && draft.characterText
+      ? [draft.characterText.header, draft.characterText.name, draft.characterText.level, ...draft.characterText.talents]
+      : kind === "weapon" && draft.weaponText
       ? [
           draft.weaponText.name,
           draft.weaponText.kind,
@@ -372,7 +455,7 @@ export function Review() {
         <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-auto pr-1">
           <div className="flex items-center gap-3">
             <span className={labelCls}>Kind</span>
-            {(["artifact", "weapon"] as Kind[]).map((k) => (
+            {(["artifact", "weapon", "character"] as Kind[]).map((k) => (
               <label key={k} className="flex items-center gap-1 text-sm text-neutral-300">
                 <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
                 {k}
@@ -390,7 +473,91 @@ export function Review() {
           )}
           {error && <div className="text-xs text-red-400">{error}</div>}
 
-          {kind === "artifact" ? (
+          {kind === "character" ? (
+            <>
+              <label className={labelCls}>
+                Header (as shown, e.g. Pyro / Bennett)
+                <input value={characterForm.header} onChange={(e) => setCharacterForm({ ...characterForm, header: e.target.value })} className={`${field} mt-1 w-full`} />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className={labelCls}>
+                  Tab
+                  <select value={characterForm.tab} onChange={(e) => setCharacterForm({ ...characterForm, tab: e.target.value as Tab })} className={`${field} mt-1 w-full`}>
+                    <option value="attributes">Attributes</option>
+                    <option value="constellation">Constellation</option>
+                    <option value="talents">Talents</option>
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  Character
+                  <select value={characterForm.key} onChange={(e) => setCharacterForm({ ...characterForm, key: e.target.value })} className={`${field} mt-1 w-full`}>
+                    <option value="">—</option>
+                    {vocab?.elements.map((el) => (
+                      <option key={el} value={`Traveler${el}`}>
+                        Traveler ({el})
+                      </option>
+                    ))}
+                    {vocab?.characters.map((k) => (
+                      <option key={k} value={k}>
+                        {spaced(k)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {characterForm.tab === "attributes" && (
+                  <>
+                    <label className={labelCls}>
+                      Level (as shown, e.g. 70 / 70)
+                      <input value={characterForm.levelShown} onChange={(e) => setCharacterForm({ ...characterForm, levelShown: e.target.value })} className={`${field} mt-1 w-full font-mono`} placeholder="level / cap" />
+                    </label>
+                    <div className={`${labelCls} self-end pb-2`}>
+                      {parseLevelShown(characterForm.levelShown) ? `ascension ${parseLevelShown(characterForm.levelShown)!.ascension}` : "ascension —"}
+                    </div>
+                  </>
+                )}
+                {characterForm.tab === "constellation" && (
+                  <label className={labelCls}>
+                    Constellations unlocked
+                    <select value={characterForm.constellation} onChange={(e) => setCharacterForm({ ...characterForm, constellation: e.target.value })} className={`${field} mt-1 w-full`}>
+                      {[0, 1, 2, 3, 4, 5, 6].map((c) => (
+                        <option key={c} value={c}>
+                          C{c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {characterForm.tab === "talents" &&
+                (["Normal Attack", "Elemental Skill", "Elemental Burst"] as const).map((name, i) => (
+                  <div key={name} className="flex items-center gap-2">
+                    <span className="w-36 text-xs text-neutral-400">{name}</span>
+                    <input
+                      value={characterForm.talentsShown[i]}
+                      onChange={(e) => {
+                        const talentsShown = [...characterForm.talentsShown] as [string, string, string];
+                        talentsShown[i] = e.target.value;
+                        setCharacterForm({ ...characterForm, talentsShown });
+                      }}
+                      className={`${field} w-20 font-mono`}
+                      placeholder="Lv."
+                    />
+                    <label className="flex items-center gap-1 text-xs text-neutral-400">
+                      <input
+                        type="checkbox"
+                        checked={characterForm.boosted[i]}
+                        onChange={(e) => {
+                          const boosted = [...characterForm.boosted] as [boolean, boolean, boolean];
+                          boosted[i] = e.target.checked;
+                          setCharacterForm({ ...characterForm, boosted });
+                        }}
+                      />
+                      cyan (boosted +3)
+                    </label>
+                  </div>
+                ))}
+            </>
+          ) : kind === "artifact" ? (
             <>
               <label className={labelCls}>
                 Name

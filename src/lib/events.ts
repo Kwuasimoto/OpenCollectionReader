@@ -1,5 +1,5 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { Weapon } from "./commands";
+import type { Character, Weapon } from "./commands";
 
 /** GOOD artifact, exactly as `ocr_core::model::Artifact` serializes. */
 export type Artifact = {
@@ -22,6 +22,8 @@ export type PipelineEvent =
   | { type: "duplicate"; name: string; artifact: Artifact }
   | { type: "weapon-logged"; name: string; weapon: Weapon; sessionCount: number; totalCount: number }
   | { type: "weapon-duplicate"; name: string; weapon: Weapon }
+  | { type: "character-progress"; key: string; name: string; attributes: boolean; constellation: boolean; talents: boolean }
+  | { type: "character-logged"; name: string; character: Character; totalCount: number }
   | { type: "rejected"; reason: string; rejectPath: string | null }
   | { type: "sample-saved"; path: string; count: number };
 

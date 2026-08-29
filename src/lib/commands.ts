@@ -24,7 +24,24 @@ export const samplesDir = () => call<string>("samples_dir");
 
 // Review tab
 export type SampleSummary = { id: string; labeled: boolean; negative: boolean };
-export type Kind = "artifact" | "weapon";
+export type Kind = "artifact" | "weapon" | "character";
+export type Tab = "attributes" | "constellation" | "talents";
+/** GOOD character entry, as `ocr_core::model::Character` serializes. */
+export type Character = {
+  key: string;
+  level: number;
+  constellation: number;
+  ascension: number;
+  talent: { auto: number; skill: number; burst: number };
+};
+export type CharacterText = { header: string; name: string; level: string; talents: [string, string, string] };
+export type Reading = {
+  who: { key: string; display: string; element: string };
+  data:
+    | { tab: "attributes"; level: number; ascension: number }
+    | { tab: "constellation"; count: number }
+    | { tab: "talents"; auto: number; skill: number; burst: number; boosted: [boolean, boolean, boolean] };
+};
 /** GOOD weapon entry, as `ocr_core::model::Weapon` serializes. */
 export type Weapon = { key: string; level: number; ascension: number; refinement: number; location: string; lock: boolean };
 export type Label = {
@@ -38,6 +55,12 @@ export type Label = {
   baseAtk?: string;
   secondaryLabel?: string;
   secondaryValue?: string;
+  tab?: Tab | null;
+  characterKey?: string;
+  levelShown?: string;
+  constellation?: number | null;
+  talentsShown?: [string, string, string];
+  boosted?: [boolean, boolean, boolean];
   negative: boolean;
 };
 export type WeaponText = {
@@ -65,6 +88,9 @@ export type SampleDraft = {
   image: string;
   kind: Kind | null;
   rarity: number;
+  tab: Tab | null;
+  characterText: CharacterText | null;
+  reading: Reading | null;
   text: PanelText;
   artifact: import("./events").Artifact | null;
   weaponText: WeaponText | null;
@@ -82,6 +108,7 @@ export type Vocab = {
   /** [type key, weapon key] */
   weapons: [string, string][];
   weaponTypes: [string, string][];
+  elements: string[];
 };
 export const samplesList = () => call<SampleSummary[]>("samples_list");
 export const sampleDraft = (id: string) => call<SampleDraft>("sample_draft", { id });

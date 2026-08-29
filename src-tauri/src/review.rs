@@ -6,8 +6,12 @@
 
 use base64::Engine;
 use ocr_core::model::{Artifact, Weapon};
-use ocr_core::ocr::{PanelText, TextRecognizer, WeaponText, build_recognizer, read_panel, read_weapon_panel};
-use ocr_core::{GENSHIN, Kind, parse, vocab, weapon};
+use ocr_core::ocr::{
+    CharacterText, PanelText, TextRecognizer, WeaponText, build_recognizer, read_character_screen, read_panel,
+    read_weapon_panel,
+};
+use ocr_core::profile::{Reading, Tab};
+use ocr_core::{GENSHIN, Kind, character, parse, vocab, weapon};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -58,8 +62,31 @@ pub struct Label {
     pub secondary_label: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub secondary_value: String,
+    /// Character screens: which tab, who, and the shown strings per tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<Tab>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub character_key: String,
+    /// `70 / 70` as the Attributes tab shows it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub level_shown: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constellation: Option<u8>,
+    /// The three `Lv. N` numbers as shown (boost included) and which were cyan.
+    #[serde(default, skip_serializing_if = "all_empty")]
+    pub talents_shown: [String; 3],
+    #[serde(default, skip_serializing_if = "none_true")]
+    pub boosted: [bool; 3],
     #[serde(default)]
     pub negative: bool,
+}
+
+fn all_empty(v: &[String; 3]) -> bool {
+    v.iter().all(String::is_empty)
+}
+
+fn none_true(v: &[bool; 3]) -> bool {
+    !v.iter().any(|b| *b)
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -117,10 +144,16 @@ pub struct SampleDraft {
     /// `data:image/png;base64,...` so the webview needs no file access.
     pub image: String,
     /// What the second header line says the panel is; `None` = unknown.
+    /// Composites are `Kind::Character` by their size.
     pub kind: Option<Kind>,
     pub rarity: u8,
-    /// What the model read with the artifact regions (always available;
-    /// its `slot` decides the kind).
+    /// Character screens only: the open tab, the model's reading of it and
+    /// the parsed result.
+    pub tab: Option<Tab>,
+    pub character_text: Option<CharacterText>,
+    pub reading: Option<Reading>,
+    /// What the model read with the artifact regions (Bag panels; empty
+    /// for character screens; its `slot` decides the kind).
     pub text: PanelText,
     pub artifact: Option<Artifact>,
     /// Weapon-region reading and parse, when the panel is a weapon.
@@ -144,6 +177,37 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
     let panel = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
     let guard = recognizer(&state)?;
     let rec = guard.as_ref().expect("recognizer built above");
+    let label = read_labels(&dir).into_iter().find(|l| l.id == id);
+    let image = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
+    if GENSHIN.character.is_composite(&panel) {
+        let tab = GENSHIN.character.active_tab(&panel);
+        let (character_text, reading, error) = match tab {
+            Some(tab) => {
+                let ct = read_character_screen(rec.as_ref(), &GENSHIN, tab, &panel).map_err(|e| e.to_string())?;
+                match (GENSHIN.read_character)(&GENSHIN.character, tab, &ct, &panel) {
+                    Ok(r) => (Some(ct), Some(r), None),
+                    Err(e) => (Some(ct), None, Some(e.to_string())),
+                }
+            }
+            None => (None, None, Some("no data tab is open on this screen".to_string())),
+        };
+        return Ok(SampleDraft {
+            id,
+            image,
+            kind: Some(Kind::Character),
+            rarity: 0,
+            tab,
+            character_text,
+            reading,
+            text: empty_panel_text(),
+            artifact: None,
+            weapon_text: None,
+            weapon: None,
+            weapon_guess: None,
+            error,
+            label,
+        });
+    }
     let text = read_panel(rec.as_ref(), &GENSHIN, &panel).map_err(|e| e.to_string())?;
     let kind = (GENSHIN.kind_of)(&text.slot);
     let rarity = parse::rarity_from_stars(&GENSHIN.regions, &panel);
@@ -163,12 +227,14 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
             Err(e) => (None, None, None, None, Some(e.to_string())),
         },
     };
-    let label = read_labels(&dir).into_iter().find(|l| l.id == id);
     Ok(SampleDraft {
         id,
-        image: format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)),
+        image,
         kind,
         rarity,
+        tab: None,
+        character_text: None,
+        reading: None,
         text,
         artifact,
         weapon_text,
@@ -177,6 +243,27 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
         error,
         label,
     })
+}
+
+fn empty_panel_text() -> PanelText {
+    PanelText {
+        name: String::new(),
+        slot: String::new(),
+        main_label: String::new(),
+        main_value: String::new(),
+        level: String::new(),
+        rows: Vec::new(),
+        equipped: String::new(),
+        confidence: ocr_core::ocr::Confidence {
+            name: 1.0,
+            slot: 1.0,
+            main_label: 1.0,
+            main_value: 1.0,
+            level: 1.0,
+            rows: Vec::new(),
+            equipped: 1.0,
+        },
+    }
 }
 
 fn weapon_guess(wt: &WeaponText, panel: &image::RgbaImage) -> Weapon {
@@ -215,6 +302,7 @@ pub struct Vocab {
     pub weapons: Vec<(&'static str, &'static str)>,
     /// (display, type key).
     pub weapon_types: Vec<(&'static str, &'static str)>,
+    pub elements: Vec<&'static str>,
 }
 
 /// The closed vocabulary the parsers snap to, so the review form can only
@@ -228,5 +316,6 @@ pub fn review_vocab() -> Vocab {
         stats: vocab::STATS.to_vec(),
         weapons: vocab::WEAPON_KEYS.to_vec(),
         weapon_types: vocab::WEAPON_TYPES.to_vec(),
+        elements: character::ELEMENTS.to_vec(),
     }
 }

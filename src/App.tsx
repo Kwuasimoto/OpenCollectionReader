@@ -4,6 +4,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArtifactCard } from "./ArtifactCard";
 import { WeaponCard } from "./WeaponCard";
+import { CharacterCard } from "./CharacterCard";
 import { LogPane } from "./LogPane";
 import { Review } from "./Review";
 import {
@@ -17,7 +18,7 @@ import {
   samplesDir,
 } from "./lib/commands";
 import { onPipelineEvent, type Artifact, type PipelineState } from "./lib/events";
-import type { Weapon } from "./lib/commands";
+import type { Character, Weapon } from "./lib/commands";
 
 const OUTPUT_KEY = "outputPath";
 const RECORD_KEY = "recordSamples";
@@ -26,7 +27,9 @@ type Tab = "scan" | "review" | "log";
 type Status = { state: PipelineState; detail: string };
 type Last =
   | { kind: "artifact"; name: string; artifact: Artifact; note?: string }
-  | { kind: "weapon"; name: string; weapon: Weapon; note?: string };
+  | { kind: "weapon"; name: string; weapon: Weapon; note?: string }
+  | { kind: "character"; name: string; character: Character }
+  | { kind: "character-progress"; name: string; progress: { key: string; attributes: boolean; constellation: boolean; talents: boolean } };
 
 const DOT: Record<PipelineState, string> = {
   watching: "bg-emerald-400",
@@ -59,6 +62,7 @@ export default function App() {
   const [status, setStatus] = useState<Status>({ state: "stopped", detail: "Idle" });
   const [counts, setCounts] = useState({ session: 0, total: 0 });
   const [weaponCounts, setWeaponCounts] = useState<{ session: number; total: number | null }>({ session: 0, total: null });
+  const [characterCount, setCharacterCount] = useState<number | null>(null);
   const [last, setLast] = useState<Last | null>(null);
   const [lastRejected, setLastRejected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +97,13 @@ export default function App() {
           break;
         case "weapon-duplicate":
           setLast({ kind: "weapon", name: e.name, weapon: e.weapon, note: "already in file" });
+          break;
+        case "character-progress":
+          setLast({ kind: "character-progress", name: e.name, progress: { key: e.key, attributes: e.attributes, constellation: e.constellation, talents: e.talents } });
+          break;
+        case "character-logged":
+          setLast({ kind: "character", name: e.name, character: e.character });
+          setCharacterCount(e.totalCount);
           break;
         case "rejected":
           setLastRejected(e.reason);
@@ -131,6 +142,7 @@ export default function App() {
     setRunning(true);
     setCounts({ session: 0, total: r.data });
     setWeaponCounts({ session: 0, total: null });
+    setCharacterCount(null);
     setStatus({ state: "searching", detail: "Looking for Genshin Impact…" });
   };
 
@@ -228,6 +240,11 @@ export default function App() {
                 </>
               )}
             </span>
+            {characterCount !== null && (
+              <span className="text-neutral-400">
+                Characters in file: <span className="font-semibold text-neutral-200">{characterCount}</span>
+              </span>
+            )}
             <label className="flex items-center gap-2 text-neutral-300" title="Save every panel seen to the samples folder, for training a model">
               <input type="checkbox" checked={recordSamples} onChange={toggleRecord} disabled={running} />
               Record panels for training
@@ -249,12 +266,17 @@ export default function App() {
             {last ? (
               last.kind === "artifact" ? (
                 <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
-              ) : (
+              ) : last.kind === "weapon" ? (
                 <WeaponCard name={last.name} weapon={last.weapon} note={last.note} />
+              ) : last.kind === "character" ? (
+                <CharacterCard name={last.name} character={last.character} />
+              ) : (
+                <CharacterCard name={last.name} progress={last.progress} />
               )
             ) : (
               <div className="rounded border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
-                Nothing logged yet. Open Bag → Artifacts or Weapons in game, press Start, then click through your items.
+                Nothing logged yet. Press Start, then click through Bag → Artifacts / Weapons, or a character's Attributes,
+                Constellation and Talents tabs.
               </div>
             )}
           </section>

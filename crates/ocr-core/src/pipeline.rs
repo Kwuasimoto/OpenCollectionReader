@@ -257,7 +257,7 @@ impl Session {
             Some(Kind::Weapon) => self.on_weapon(&panel, started),
             // Gadgets and other cards share the panel layout; clicking them
             // is normal, not a failure.
-            None => log::debug!("skipped: not an item panel (second line reads {:?})", text.slot),
+            None | Some(Kind::Character) => log::debug!("skipped: not an item panel (second line reads {:?})", text.slot),
         }
     }
 
