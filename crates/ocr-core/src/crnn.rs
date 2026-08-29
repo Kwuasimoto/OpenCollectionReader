@@ -133,11 +133,14 @@ pub fn text_bands(gray: &GrayImage) -> Vec<(u32, u32)> {
 /// background (median) to white and the darkest ink (2nd percentile) to
 /// black. Lines with no contrast (empty rows) come out plain white.
 pub fn prepare(region: Region, crop: &RgbaImage) -> (GrayImage, u32) {
-    let mut gray = imageops::grayscale(crop);
+    let mut gray = match region.ground {
+        Ground::Scene => scene_to_gray(crop),
+        _ => imageops::grayscale(crop),
+    };
     if region.ground == Ground::Badge {
         gray = badge_only(&gray);
     }
-    if matches!(region.ground, Ground::Header | Ground::Badge) {
+    if matches!(region.ground, Ground::Header | Ground::Badge | Ground::Scene) {
         for p in gray.pixels_mut() {
             p.0[0] = 255 - p.0[0];
         }
@@ -149,6 +152,62 @@ pub fn prepare(region: Region, crop: &RgbaImage) -> (GrayImage, u32) {
     let mut out = GrayImage::from_pixel(INPUT_W, INPUT_H, image::Luma([255]));
     imageops::overlay(&mut out, &resized, 0, 0);
     (out, width)
+}
+
+/// Text on a coloured scene. Luma keeps too little contrast when the scene
+/// is bright and saturated (Geo gold, Dendro green), so the crop is also
+/// projected onto the axis from the scene's median colour to its brightest
+/// pixels, and whichever leaves fewer mid-grey pixels after inversion and
+/// stretching wins. Deterministic, so training and reading agree.
+fn scene_to_gray(crop: &RgbaImage) -> GrayImage {
+    let luma = imageops::grayscale(crop);
+    let Some(axis) = axis_projection(crop) else {
+        return luma;
+    };
+    if blotch(&axis) < blotch(&luma) { axis } else { luma }
+}
+
+/// Fraction of mid-grey pixels once a light-on-dark gray is inverted and
+/// stretched: the blotches a scene leaves around the text.
+fn blotch(gray: &GrayImage) -> f32 {
+    let mut g = gray.clone();
+    for p in g.pixels_mut() {
+        p.0[0] = 255 - p.0[0];
+    }
+    stretch_contrast(&mut g);
+    let mid = g.pixels().filter(|p| (40..=215).contains(&p.0[0])).count();
+    mid as f32 / g.pixels().len().max(1) as f32
+}
+
+/// Each pixel's position along the colour axis from the scene (median) to
+/// the text (mean of the brightest 2%), 0 at the scene and 255 at the text.
+fn axis_projection(crop: &RgbaImage) -> Option<GrayImage> {
+    let px: Vec<[f32; 3]> = crop.pixels().map(|p| [f32::from(p.0[0]), f32::from(p.0[1]), f32::from(p.0[2])]).collect();
+    if px.len() < 16 {
+        return None;
+    }
+    let median = |c: usize| {
+        let mut v: Vec<f32> = px.iter().map(|p| p[c]).collect();
+        v.sort_by(f32::total_cmp);
+        v[v.len() / 2]
+    };
+    let bg = [median(0), median(1), median(2)];
+    let luma = |p: &[f32; 3]| 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+    let mut by_luma: Vec<&[f32; 3]> = px.iter().collect();
+    by_luma.sort_by(|a, b| luma(a).total_cmp(&luma(b)));
+    let top = &by_luma[by_luma.len() - (by_luma.len() / 50).max(1)..];
+    let text = [0, 1, 2].map(|c| top.iter().map(|p| p[c]).sum::<f32>() / top.len() as f32);
+    let axis = [text[0] - bg[0], text[1] - bg[1], text[2] - bg[2]];
+    let len = (axis[0].powi(2) + axis[1].powi(2) + axis[2].powi(2)).sqrt();
+    if len < 30.0 {
+        return None; // no text-coloured pixels to speak of
+    }
+    let mut out = GrayImage::new(crop.width(), crop.height());
+    for (p, o) in px.iter().zip(out.pixels_mut()) {
+        let t = ((p[0] - bg[0]) * axis[0] + (p[1] - bg[1]) * axis[1] + (p[2] - bg[2]) * axis[2]) / (len * len);
+        o.0[0] = (t.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    Some(out)
 }
 
 /// The dark badge's bounding box, so the cream around it never becomes ink.

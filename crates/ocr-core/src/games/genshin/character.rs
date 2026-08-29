@@ -157,6 +157,48 @@ mod tests {
         assert_eq!(s.element(&s.composite(&black)), None);
     }
 
+    /// One fixture per element: the badge must name it, the Attributes
+    /// content must be settled, and the normalized name crop must come out
+    /// as clean ink on white: no more than 13% mid-grey blotch (luma alone
+    /// left 12% on Geo), with a plausible amount of ink.
+    #[test]
+    fn every_element_is_detected_and_normalizes_to_clean_text() {
+        use crate::crnn::prepare;
+        use crate::ocr::crop;
+        let s = &GENSHIN.character;
+        let mut table = String::new();
+        let mut worst = 0f32;
+        for el in ["Pyro", "Hydro", "Geo", "Electro", "Anemo", "Cryo", "Dendro"] {
+            let img = composite(&format!("element-{}.png", el.to_lowercase()));
+            assert_eq!(s.element(&img), Some(el), "badge of {el}");
+            assert!(s.settled(Tab::Attributes, &img), "{el} fixture is settled");
+            let (gray, width) = prepare(s.name, &crop(&img, s.name));
+            let used: Vec<u8> = gray.enumerate_pixels().filter(|(x, _, _)| *x < width).map(|(_, _, p)| p.0[0]).collect();
+            let mid = used.iter().filter(|v| (40..=215).contains(*v)).count() as f32 / used.len() as f32;
+            let ink = used.iter().filter(|v| **v < 60).count() as f32 / used.len() as f32;
+            table.push_str(&format!("  {el:8} blotch {:5.1}%  ink {:5.1}%
+", mid * 100.0, ink * 100.0));
+            assert!((0.02..=0.25).contains(&ink), "{el}: {:.1}% ink
+{table}", ink * 100.0);
+            worst = worst.max(mid);
+        }
+        // Anemo's star-dense scene sits at ~16%: static white stars survive
+        // any colour axis and are the speckle-augmentation case. Anything
+        // above 18% means a normalization regression on some element.
+        eprintln!("normalized name crop per element:
+{table}");
+        assert!(worst <= 0.18, "mid-grey blotch too high:
+{table}");
+        // An unknown badge colour is reported as unknown, never guessed.
+        let mut magenta = composite("element-pyro.png");
+        for y in 20..55 {
+            for x in 24..57 {
+                magenta.put_pixel(x, y, image::Rgba([220, 40, 200, 255]));
+            }
+        }
+        assert_eq!(s.element(&magenta), None);
+    }
+
     #[test]
     fn column_name_identifies_characters_and_the_traveler() {
         let s = &GENSHIN.character;

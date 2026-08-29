@@ -361,7 +361,7 @@ impl WindowsOcr {
         const PAD: u32 = 24;
         const BODY_THRESHOLD: u8 = 160;
         let img = match ground {
-            Ground::Header | Ground::Badge => crop.clone(),
+            Ground::Header | Ground::Badge | Ground::Scene => crop.clone(),
             Ground::Body => binarize(crop, BODY_THRESHOLD),
         };
         pad(&img, PAD)

@@ -23,6 +23,8 @@ pub enum Ground {
     Body,
     /// Light text on a dark badge, surrounded by light body.
     Badge,
+    /// Light text on the character screen's coloured, animated scene.
+    Scene,
 }
 
 /// Which rendering of the game font a region uses. Informational for the

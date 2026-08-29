@@ -191,12 +191,17 @@ impl CharacterScreen {
         if n < 150 {
             return None;
         }
+        // Nearest within 15 degrees: the measured spread per element is
+        // within 4 degrees and the closest pair (Anemo 181, Cryo 189) is 8
+        // apart. Farther than that is not a badge we know, and must not be
+        // guessed.
         self.element_hues
             .iter()
             .map(|&(name, h)| {
                 let d = (hue - f32::from(h)).abs();
                 (d.min(360.0 - d), name)
             })
+            .filter(|(d, _)| *d <= 15.0)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, name)| name)
     }

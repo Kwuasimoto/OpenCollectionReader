@@ -81,13 +81,13 @@ pub static GENSHIN: GameProfile = GameProfile {
         element_hues: &[("Pyro", 20), ("Geo", 44), ("Dendro", 90), ("Anemo", 181), ("Cryo", 189), ("Hydro", 211), ("Electro", 266)],
         tab_x_range: (0, 380),
         tabs: [(Tab::Attributes, 105), (Tab::Constellation, 313), (Tab::Talents, 383)],
-        name: region(22, 418, 340, 42, Ground::Header, Font::CharName),
-        level: region(22, 495, 340, 40, Ground::Header, Font::CharLevel),
+        name: region(22, 418, 340, 42, Ground::Scene, Font::CharName),
+        level: region(22, 495, 340, 40, Ground::Scene, Font::CharLevel),
         nodes: [(80, 568), (132, 678), (170, 788), (168, 900), (133, 1010), (60, 1122)],
         talents: [
-            region(160, 458, 100, 28, Ground::Header, Font::Talent),
-            region(160, 549, 100, 28, Ground::Header, Font::Talent),
-            region(160, 641, 100, 28, Ground::Header, Font::Talent),
+            region(160, 458, 100, 28, Ground::Scene, Font::Talent),
+            region(160, 549, 100, 28, Ground::Scene, Font::Talent),
+            region(160, 641, 100, 28, Ground::Scene, Font::Talent),
         ],
         // Icons start at x≈265; the level text is right-aligned at ~255.
         talent_search: Rect::new(160, 420, 98, 480),
