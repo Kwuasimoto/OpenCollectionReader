@@ -57,8 +57,31 @@ impl CrnnRecognizer {
 /// probability among the emitted characters — the line's weakest link —
 /// so callers can refuse to trust a guess. Empty output has confidence 1.
 pub fn decode(logits: &[f32], classes: usize, charset: &[char]) -> Recognized {
-    let mut text = String::new();
-    let mut confidence = 1.0f32;
+    let chars = decode_chars(logits, classes, charset);
+    let text: String = chars.iter().map(|(ch, _)| *ch).collect();
+    Recognized { text, confidence: line_confidence(&chars) }
+}
+
+/// The parsers take digits and signs literally and snap everything else to
+/// a closed vocabulary, so a line's confidence is the least certain
+/// value-bearing character. Lines without any (labels, names) fall back to
+/// their least certain letter; spaces never count.
+pub fn line_confidence(chars: &[(char, f32)]) -> f32 {
+    let is_value = |ch: char| ch.is_ascii_digit() || "+-.,%/".contains(ch);
+    let min_over = |keep: &dyn Fn(char) -> bool| {
+        chars.iter().filter(|(ch, _)| keep(*ch)).map(|(_, p)| *p).fold(1.0f32, f32::min)
+    };
+    if chars.iter().any(|(ch, _)| is_value(*ch)) {
+        min_over(&is_value)
+    } else {
+        min_over(&|ch: char| !ch.is_whitespace())
+    }
+}
+
+/// Greedy CTC decode: each emitted character with the probability of the
+/// timestep that produced it.
+pub fn decode_chars(logits: &[f32], classes: usize, charset: &[char]) -> Vec<(char, f32)> {
+    let mut out = Vec::new();
     let mut prev = 0usize;
     for step in logits.chunks_exact(classes) {
         let (best, log_p) = step.iter().enumerate().fold((0, f32::NEG_INFINITY), |acc, (i, &v)| {
@@ -66,13 +89,12 @@ pub fn decode(logits: &[f32], classes: usize, charset: &[char]) -> Recognized {
         });
         if best != 0 && best != prev {
             if let Some(&ch) = charset.get(best - 1) {
-                text.push(ch);
-                confidence = confidence.min(log_p.exp());
+                out.push((ch, log_p.exp()));
             }
         }
         prev = best;
     }
-    Recognized { text, confidence }
+    out
 }
 
 /// Text lines in a crop, as `(y0, y1)` row ranges of the grayscale image:
@@ -167,6 +189,19 @@ fn stretch_contrast(gray: &mut GrayImage) {
 
 impl CrnnRecognizer {
     fn run(&self, region: Region, crop: &RgbaImage) -> Result<Recognized, OcrError> {
+        let (flat, classes) = self.logits(region, crop)?;
+        Ok(decode(&flat, classes, &self.charset))
+    }
+
+    /// Every character the model emits for a single-line crop with its
+    /// probability — for inspecting what a low confidence came from.
+    pub fn recognize_chars(&self, region: Region, crop: &RgbaImage) -> Result<Vec<(char, f32)>, OcrError> {
+        let (flat, classes) = self.logits(region, crop)?;
+        Ok(decode_chars(&flat, classes, &self.charset))
+    }
+
+    /// Raw `[T, C]` log-probabilities for one prepared crop, flattened.
+    fn logits(&self, region: Region, crop: &RgbaImage) -> Result<(Vec<f32>, usize), OcrError> {
         let (img, _) = prepare(region, crop);
         let data: Vec<f32> = img.pixels().map(|p| (f32::from(p.0[0]) / 255.0 - 0.5) / 0.5).collect();
         let input = tract_ndarray::Array4::from_shape_vec((1, 1, INPUT_H as usize, INPUT_W as usize), data)
@@ -181,7 +216,7 @@ impl CrnnRecognizer {
             .map_err(|e| OcrError::Recognize(e.to_string()))?;
         let classes = *view.shape().last().unwrap_or(&1);
         let flat: Vec<f32> = view.iter().copied().collect();
-        Ok(decode(&flat, classes, &self.charset))
+        Ok((flat, classes))
     }
 }
 
@@ -231,6 +266,17 @@ mod tests {
         let crop = RgbaImage::from_pixel(10, 10, Rgba([0, 0, 0, 255]));
         let (img, _) = prepare(region, &crop);
         assert_eq!(img.get_pixel(0, 0).0[0], 255);
+    }
+
+    #[test]
+    fn confidence_follows_value_characters() {
+        // A value line: the wobbly letter is ignored, the digit counts.
+        let chars = [('D', 0.5), ('E', 0.99), ('F', 0.99), ('+', 0.95), ('1', 0.7), ('6', 0.99), (' ', 0.3)];
+        assert!((line_confidence(&chars) - 0.7).abs() < 1e-6);
+        // A label line: least certain letter, spaces excluded.
+        let chars = [('H', 0.6), ('P', 0.9), (' ', 0.2)];
+        assert!((line_confidence(&chars) - 0.6).abs() < 1e-6);
+        assert!((line_confidence(&[]) - 1.0).abs() < 1e-6);
     }
 
     #[test]
