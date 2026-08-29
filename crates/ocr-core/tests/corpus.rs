@@ -67,6 +67,8 @@ fn corpus_accuracy() {
     let mut weapon_failures: Vec<String> = Vec::new();
     let (mut char_total, mut char_perfect) = (0u32, 0u32);
     let mut char_failures: Vec<String> = Vec::new();
+    // Per element, so a regression on one scene colour cannot hide.
+    let mut char_by_element: BTreeMap<String, (u32, u32)> = BTreeMap::new();
 
     for line in labels.lines().filter(|l| !l.trim().is_empty()) {
         let row: Value = serde_json::from_str(line).unwrap();
@@ -93,10 +95,16 @@ fn corpus_accuracy() {
                     TabData::Talents { auto: base(0), skill: base(1), burst: base(2), boosted: [boosted[0], boosted[1], boosted[2]] }
                 }
             };
+            let element = row["element"].as_str().unwrap_or("?").to_string();
+            let slot = char_by_element.entry(element).or_insert((0, 0));
+            slot.1 += 1;
             match read_character_screen(recognizer.as_ref(), &GENSHIN, tab, &composite) {
                 Err(e) => char_failures.push(format!("{id}: ocr error {e}")),
                 Ok(text) => match character::read(&GENSHIN.character, tab, &text, &composite) {
-                    Ok(got) if got.who.as_ref().is_none_or(|w| w.key == expected_key) && got.data == expected => char_perfect += 1,
+                    Ok(got) if got.who.as_ref().is_none_or(|w| w.key == expected_key) && got.data == expected => {
+                        char_perfect += 1;
+                        slot.0 += 1;
+                    }
                     Ok(got) => char_failures.push(format!(
                         "{id}: got {} {:?}\n      expected {expected_key} {expected:?}",
                         got.who.as_ref().map_or("-", |w| w.key.as_str()),
@@ -190,6 +198,9 @@ fn corpus_accuracy() {
     }
     if char_total > 0 {
         println!("== character tabs: {char_perfect}/{char_total} perfect");
+        for (element, (ok, n)) in &char_by_element {
+            println!("   {element:8} {ok}/{n}");
+        }
         for f in &char_failures {
             println!("  {f}");
         }
