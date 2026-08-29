@@ -119,7 +119,7 @@ function characterLabel(id: string, f: CharacterForm, draft: SampleDraft | null)
     kind: "character",
     tab: f.tab,
     name: f.tab === "attributes" ? f.name.trim() : "",
-    characterKey: f.key,
+    characterKey: f.tab === "attributes" ? f.key : "",
     element: f.element,
     negative: false,
     artifact: null,
@@ -134,7 +134,7 @@ function characterLabel(id: string, f: CharacterForm, draft: SampleDraft | null)
 function validateCharacter(f: CharacterForm): string | null {
   if (!f.element) return "element is required";
   if (f.tab === "attributes" && !f.name.trim()) return "name (as shown in the column) is required";
-  if (!f.key) return "character is required";
+  if (f.tab === "attributes" && !f.key) return "character is required";
   if (f.tab === "attributes" && !parseLevelShown(f.levelShown)) return "level must look like 70 / 70 with a cap of 20, 40, 50, 60, 70, 80 or 90";
   if (f.tab === "constellation" && !(Number(f.constellation) >= 0 && Number(f.constellation) <= 6)) return "constellation must be 0–6";
   if (f.tab === "talents") {
@@ -538,22 +538,24 @@ export function Review() {
                     <option value="talents">Talents</option>
                   </select>
                 </label>
-                <label className={labelCls}>
-                  Character
-                  <select value={characterForm.key} onChange={(e) => setCharacterForm({ ...characterForm, key: e.target.value })} className={`${field} mt-1 w-full`}>
-                    <option value="">—</option>
-                    {vocab?.elements.map((el) => (
-                      <option key={el} value={`Traveler${el}`}>
-                        Traveler ({el})
-                      </option>
-                    ))}
-                    {vocab?.characters.map((k) => (
-                      <option key={k} value={k}>
-                        {spaced(k)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {characterForm.tab === "attributes" && (
+                  <label className={labelCls}>
+                    Character
+                    <select value={characterForm.key} onChange={(e) => setCharacterForm({ ...characterForm, key: e.target.value })} className={`${field} mt-1 w-full`}>
+                      <option value="">—</option>
+                      {vocab?.elements.map((el) => (
+                        <option key={el} value={`Traveler${el}`}>
+                          Traveler ({el})
+                        </option>
+                      ))}
+                      {vocab?.characters.map((k) => (
+                        <option key={k} value={k}>
+                          {spaced(k)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {characterForm.tab === "attributes" && (
                   <>
                     <label className={labelCls}>
