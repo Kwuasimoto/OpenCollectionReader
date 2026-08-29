@@ -207,6 +207,10 @@ mod tests {
         assert_eq!((b.key.as_str(), b.element.as_str(), b.display.as_str()), ("Bennett", "Pyro", "Bennett"));
         assert_eq!(identify(s, "Eros", &a).unwrap().key, "TravelerPyro");
         assert_eq!(identify(s, "Kujou Sara", &a).unwrap().key, "KujouSara");
+        // fixtures/screens/composite-attributes-kaeya-sparkle.png: a 2px
+        // white particle right after the name reads as a bullet; snapping
+        // absorbs it (and the label text must not include it).
+        assert_eq!(identify(s, "Kaeya•", &a).unwrap().key, "Kaeya");
         assert!(matches!(identify(s, "", &a), Err(ParseError::NotACharacter(_))));
     }
 
