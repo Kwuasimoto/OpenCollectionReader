@@ -156,9 +156,9 @@ pub fn start(
                 let store = Store::load(cfg.input.as_deref().unwrap_or(&cfg.output))?;
                 log::info!("store has {} artifacts", store.len());
                 let recognizer = ocr::build_recognizer(profile)?;
-                let sample_count = cfg.samples_dir.as_deref().map_or(0, count_pngs);
+                let sample_count = cfg.samples_dir.as_deref().map_or(0, highest_sample_id);
                 if let Some(dir) = &cfg.samples_dir {
-                    log::info!("recording panels to {} ({} already there)", dir.display(), sample_count);
+                    log::info!("recording panels to {} (continuing after #{sample_count})", dir.display());
                 }
                 Ok(Session {
                     profile,
@@ -515,9 +515,18 @@ impl Session {
     }
 }
 
-fn count_pngs(dir: &Path) -> usize {
+/// Highest numeric sample id in the folder (0 when empty), so numbering
+/// continues after deletions instead of overwriting survivors.
+fn highest_sample_id(dir: &Path) -> usize {
     std::fs::read_dir(dir)
-        .map(|rd| rd.filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "png")).count())
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "png"))
+                .filter_map(|p| p.file_stem()?.to_str()?.parse::<usize>().ok())
+                .max()
+                .unwrap_or(0)
+        })
         .unwrap_or(0)
 }
 

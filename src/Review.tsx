@@ -8,6 +8,7 @@ import {
   type Vocab,
   type Weapon,
   reviewVocab,
+  sampleDelete,
   sampleDraft,
   sampleLabelSave,
   samplesList,
@@ -294,6 +295,8 @@ export function Review() {
   const [characterForm, setCharacterForm] = useState<CharacterForm>(emptyCharacterForm());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Delete needs a second click; the arm is dropped when the sample changes. */
+  const [deleteArmed, setDeleteArmed] = useState(false);
 
   const current = list[index];
   const labeledCount = list.filter((s) => s.labeled).length;
@@ -313,6 +316,7 @@ export function Review() {
     let cancelled = false;
     setBusy(true);
     setDraft(null);
+    setDeleteArmed(false);
     void sampleDraft(current.id).then((r) => {
       if (cancelled) return;
       setBusy(false);
@@ -386,6 +390,20 @@ export function Review() {
     markLabeled(current.id, negative);
     const next = list.findIndex((s, i) => i > index && !s.labeled);
     goto(next >= 0 ? next : index + 1);
+  };
+
+  const remove = async () => {
+    if (!current) return;
+    if (!deleteArmed) return setDeleteArmed(true);
+    setBusy(true);
+    const r = await sampleDelete(current.id);
+    setBusy(false);
+    setDeleteArmed(false);
+    if (!r.success) return setError(r.error);
+    setError(null);
+    // Dropping the entry keeps the index on what was the next sample.
+    setList((l) => l.filter((s) => s.id !== current.id));
+    setIndex((i) => Math.min(i, list.length - 2));
   };
 
   const setSub = (i: number, patch: Partial<SubRow>) =>
@@ -752,6 +770,14 @@ export function Review() {
         </button>
         <button onClick={() => void save(true)} disabled={busy || !draft} className={`${button} border-amber-900 text-amber-300`}>
           Not an item
+        </button>
+        <button
+          onClick={() => void remove()}
+          disabled={busy || !current}
+          className={`${button} ml-auto ${deleteArmed ? "border-red-700 bg-red-950/40 text-red-200" : "border-red-900 text-red-300"}`}
+          title="Remove this sample and its label from the samples folder"
+        >
+          {deleteArmed ? "Click again to delete" : "Delete sample"}
         </button>
       </div>
     </div>

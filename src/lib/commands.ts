@@ -115,4 +115,5 @@ export type Vocab = {
 export const samplesList = () => call<SampleSummary[]>("samples_list");
 export const sampleDraft = (id: string) => call<SampleDraft>("sample_draft", { id });
 export const sampleLabelSave = (label: Label) => call<number>("sample_label_save", { label });
+export const sampleDelete = (id: string) => call<null>("sample_delete", { id });
 export const reviewVocab = () => call<Vocab>("review_vocab");

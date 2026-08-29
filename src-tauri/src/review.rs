@@ -299,6 +299,16 @@ pub fn sample_label_save(app: AppHandle, label: Label) -> Result<usize, String> 
     Ok(labels.len())
 }
 
+/// Removes a recorded sample and its label, if any.
+#[tauri::command]
+pub fn sample_delete(app: AppHandle, id: String) -> Result<(), String> {
+    let dir = samples_dir(&app)?;
+    let path = dir.join(format!("{id}.png"));
+    std::fs::remove_file(&path).map_err(|e| format!("delete {}: {e}", path.display()))?;
+    let labels: Vec<Label> = read_labels(&dir).into_iter().filter(|l| l.id != id).collect();
+    write_labels(&dir, &labels)
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Vocab {

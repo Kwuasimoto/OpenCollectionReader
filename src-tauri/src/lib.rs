@@ -42,6 +42,7 @@ pub fn run() {
             review::samples_list,
             review::sample_draft,
             review::sample_label_save,
+            review::sample_delete,
             review::review_vocab,
         ])
         .setup(|_app| {
