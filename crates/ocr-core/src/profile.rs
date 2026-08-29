@@ -142,12 +142,32 @@ impl CharacterScreen {
         (img.width(), img.height()) == self.composite_size()
     }
 
-    /// Where the three combat-talent `Lv. N` lines are on this screen: the
-    /// first three bands of white text in the search window, top to bottom
-    /// (talent names are cream, passives and an alternate sprint carry no
-    /// level, so only levels are white). Falls back to the nominal boxes
-    /// when fewer than three bands are found.
-    pub fn talent_boxes(&self, img: &RgbaImage) -> [Region; 3] {
+    /// Whether the tab's own content has finished appearing: the Attributes
+    /// column shows a name, the Talents column shows three level lines.
+    /// A frame caught mid-transition reads as empty text and would only
+    /// pollute the samples.
+    pub fn settled(&self, tab: Tab, img: &RgbaImage) -> bool {
+        match tab {
+            Tab::Attributes => {
+                let r = self.name.rect;
+                let mut white = 0u32;
+                for y in r.y..(r.y + r.h).min(img.height()) {
+                    for x in r.x..(r.x + r.w).min(img.width()) {
+                        let [rr, g, b, _] = img.get_pixel(x, y).0;
+                        if rr.min(g).min(b) > 200 {
+                            white += 1;
+                        }
+                    }
+                }
+                white >= 150
+            }
+            Tab::Talents => self.talent_bands(img).len() >= 3,
+            Tab::Constellation => true,
+        }
+    }
+
+    /// Bands of white text rows in the talent search window, top to bottom.
+    fn talent_bands(&self, img: &RgbaImage) -> Vec<(u32, u32)> {
         let s = self.talent_search;
         let row_white = |y: u32| -> u32 {
             (s.x..(s.x + s.w).min(img.width()))
@@ -172,6 +192,16 @@ impl CharacterScreen {
                 _ => {}
             }
         }
+        bands
+    }
+
+    /// Where the three combat-talent `Lv. N` lines are on this screen: the
+    /// first three bands of white text in the search window, top to bottom
+    /// (talent names are cream, passives and an alternate sprint carry no
+    /// level, so only levels are white). Falls back to the nominal boxes
+    /// when fewer than three bands are found.
+    pub fn talent_boxes(&self, img: &RgbaImage) -> [Region; 3] {
+        let bands = self.talent_bands(img);
         if bands.len() < 3 {
             return self.talents;
         }

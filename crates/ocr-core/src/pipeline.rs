@@ -398,6 +398,10 @@ impl Session {
         let Some(tab) = self.profile.character.active_tab(&composite) else {
             return;
         };
+        if !self.profile.character.settled(tab, &composite) {
+            log::debug!("character {tab:?}: content not on screen yet, skipping");
+            return;
+        }
         let started = Instant::now();
         let text = match ocr::read_character_screen(self.recognizer.as_ref(), self.profile, tab, &composite) {
             Ok(text) => text,

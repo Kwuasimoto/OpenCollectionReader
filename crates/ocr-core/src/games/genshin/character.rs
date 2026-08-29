@@ -143,6 +143,16 @@ mod tests {
     }
 
     #[test]
+    fn transitional_screens_are_not_settled() {
+        let s = &GENSHIN.character;
+        assert!(s.settled(Tab::Attributes, &composite("character-attributes.png")));
+        assert!(s.settled(Tab::Talents, &composite("composite-talents-mona.png")));
+        let blank = RgbaImage::from_pixel(520, 1340, image::Rgba([20, 20, 20, 255]));
+        assert!(!s.settled(Tab::Attributes, &blank));
+        assert!(!s.settled(Tab::Talents, &blank));
+    }
+
+    #[test]
     fn talent_levels_are_located_per_screen() {
         let s = &GENSHIN.character;
         // Bennett: no alternate sprint, short names — the nominal rows.
