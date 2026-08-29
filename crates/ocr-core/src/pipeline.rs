@@ -23,14 +23,10 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 /// Settled frames gathered before a character screen is read (600 ms at
 /// the sample rate): slow sparkles need that long to move off a pixel.
 const CHARACTER_HOLD_FRAMES: usize = 6;
-/// Drift of the header-name profile that still counts as the same
-/// character. Generous: sparkles cross the header; a different name moves
-/// several segments by hundreds.
-const HEADER_TOLERANCE: i64 = 100;
-
-/// What makes a character screen a new one: the open tab, the element and
-/// the header-name profile. Sparkles and the idle animation change none of
-/// these, so a screen is read once, and again only when one of them does.
+/// What makes a character screen a new one: the open tab, the badge
+/// element and the header-name signature. Sparkles and the idle animation
+/// change none of these, so a screen is read once, and again only when one
+/// of them changes — a tab switch or a character switch, animated or not.
 #[derive(Debug, Clone)]
 struct ScreenKey {
     tab: Tab,
@@ -40,7 +36,7 @@ struct ScreenKey {
 
 impl ScreenKey {
     fn same(&self, other: &ScreenKey) -> bool {
-        self.tab == other.tab && self.element == other.element && crate::detect::within(&self.header, &other.header, HEADER_TOLERANCE)
+        self.tab == other.tab && self.element == other.element && crate::profile::same_header(&self.header, &other.header)
     }
 }
 
@@ -191,7 +187,6 @@ pub fn start(
                     detector: Detector::for_panels(profile),
                     drafts: HashMap::new(),
                     last_screen: None,
-                    landing: true,
                     screen_hold: None,
                     current: None,
                     pending: Vec::new(),
@@ -227,10 +222,6 @@ struct Session {
     drafts: HashMap<String, CharacterDraft>,
     /// The character screen read last; the same one is not read again.
     last_screen: Option<ScreenKey>,
-    /// Set by any unsettled frame after a read: a tab or character switch
-    /// re-animates the column, so "landed" is unsettled → settled, and a
-    /// screen is read only once per landing.
-    landing: bool,
     /// Settled frames of the character screen being held before it is
     /// read. Sparkles drift between frames while text stays put, so the
     /// per-pixel minimum over [`CHARACTER_HOLD_FRAMES`] of them wipes them
@@ -395,24 +386,17 @@ impl Session {
         let screen = &self.profile.character;
         let Some(tab) = screen.active_tab(&sample) else {
             self.flush_hold();
-            self.landing = true;
             return;
         };
         if !screen.settled(tab, &sample) {
             // Still animating in; whatever was held belongs to the screen
             // before the switch.
             self.flush_hold();
-            self.landing = true;
             return;
         }
         let key = ScreenKey { tab, element: screen.element(&sample), header: header_print };
-        if !self.landing && self.screen_hold.is_none() {
-            return; // settled and already read since it landed
-        }
-        if self.last_screen.as_ref().is_some_and(|last| last.same(&key)) && self.screen_hold.is_none() {
-            // A brief flicker of the settled check, not a new screen.
-            self.landing = false;
-            return;
+        if self.screen_hold.is_none() && self.last_screen.as_ref().is_some_and(|last| last.same(&key)) {
+            return; // the screen read last, still on screen
         }
         match &mut self.screen_hold {
             Some((held, frames)) if held.same(&key) => {
@@ -444,7 +428,6 @@ impl Session {
         let tab = key.tab;
         let header_print = key.header.clone();
         self.last_screen = Some(key);
-        self.landing = false;
         let started = Instant::now();
         let text = match ocr::read_character_screen(self.recognizer.as_ref(), self.profile, tab, &composite) {
             Ok(text) => text,
@@ -469,14 +452,14 @@ impl Session {
                 self.apply(&who, reading.data);
                 let (mine, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
                     .into_iter()
-                    .partition(|(_, _, print)| crate::detect::within(print, &header_print, HEADER_TOLERANCE));
+                    .partition(|(_, _, print)| crate::profile::same_header(print, &header_print));
                 self.pending = others;
                 for (_, data, _) in mine {
                     self.apply(&who, data);
                 }
             }
             None => match &self.current {
-                Some((who, print)) if crate::detect::within(print, &header_print, HEADER_TOLERANCE) => {
+                Some((who, print)) if crate::profile::same_header(print, &header_print) => {
                     let who = who.clone();
                     self.apply(&who, reading.data);
                 }
@@ -485,7 +468,7 @@ impl Session {
                     let already = self
                         .pending
                         .iter()
-                        .any(|(t, d, print)| *t == tab && *d == reading.data && crate::detect::within(print, &header_print, HEADER_TOLERANCE));
+                        .any(|(t, d, print)| *t == tab && *d == reading.data && crate::profile::same_header(print, &header_print));
                     if already {
                         log::debug!("character {tab:?} still waiting for Attributes");
                         return;
@@ -622,7 +605,6 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
                 let mut s = lock(&session);
                 s.detector.reset();
                 s.last_screen = None;
-                s.landing = true;
                 s.screen_hold = None;
                 s.set_state(State::Searching, "Game window closed — waiting for it to come back");
             }

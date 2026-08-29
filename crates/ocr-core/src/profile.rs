@@ -94,6 +94,16 @@ pub struct Reading {
     pub data: TabData,
 }
 
+/// Whether two header-name signatures are the same name: at most 15% of
+/// the 4 px columns differ by more than a sparkle's worth (8 px). Names of
+/// equal length still differ in most columns because the glyphs do.
+pub fn same_header(a: &[i64], b: &[i64]) -> bool {
+    a.len() == b.len() && {
+        let differing = a.iter().zip(b).filter(|(x, y)| (*x - *y).abs() > 8).count();
+        differing * 100 <= a.len() * 15
+    }
+}
+
 /// The character screen. Three screen rectangles are stacked into one
 /// composite sample — the element badge, the tab-label strip, and the
 /// right column (name, level, constellation nodes, talent levels) — so the
@@ -233,27 +243,21 @@ impl CharacterScreen {
         }
     }
 
-    /// Bright-pixel counts of `r` split into 8 column segments, counting
-    /// only white/cream text (low saturation), never a bright scene.
-    fn segments(img: &RgbaImage, r: Rect, min_channel: u8) -> [i64; 8] {
-        let mut seg = [0i64; 8];
-        for y in r.y..(r.y + r.h).min(img.height()) {
-            for x in r.x..(r.x + r.w).min(img.width()) {
-                let [rr, g, b, _] = img.get_pixel(x, y).0;
-                let (lo, hi) = (rr.min(g).min(b), rr.max(g).max(b));
-                if lo > min_channel && hi - lo < 90 {
-                    seg[((x - r.x) * 8 / r.w.max(1)).min(7) as usize] += 1;
-                }
+    /// Signature of the header's character-name crop (the live frame, not
+    /// the composite) for noticing a character switch: text-coloured pixel
+    /// counts per 4 px column. A sparkle touches one or two columns; a
+    /// different name changes dozens. Compare with [`same_header`].
+    pub fn header_name_print(&self, crop: &RgbaImage) -> Vec<i64> {
+        let cols = (crop.width() / 4).max(1) as usize;
+        let mut out = vec![0i64; cols];
+        for (x, _, p) in crop.enumerate_pixels() {
+            let [r, g, b, _] = p.0;
+            let (lo, hi) = (r.min(g).min(b), r.max(g).max(b));
+            if lo > 120 && hi - lo < 90 {
+                out[((x / 4) as usize).min(cols - 1)] += 1;
             }
         }
-        seg
-    }
-
-    /// Profile of the header's character-name crop (the live frame, not
-    /// the composite) for noticing a character switch; compared with
-    /// [`crate::detect::within`].
-    pub fn header_name_print(&self, crop: &RgbaImage) -> Vec<i64> {
-        Self::segments(crop, Rect::new(0, 0, crop.width(), crop.height()), 120).to_vec()
+        out
     }
 
     /// Whether the tab's own content has finished appearing: the Attributes

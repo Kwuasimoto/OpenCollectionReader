@@ -208,11 +208,12 @@ reviewed set into `fixtures/samples` / `fixtures/negatives`.
 delivers three pieces of the character screen — the element badge, the
 tab-label strip and the right column — stacked into one 380×1190
 composite; the header's character name is captured only as a pixel
-profile to notice a character switch, never read. The detector accepts a
-composite when the badge is present and exactly one of Attributes /
-Constellation / Talents glows, and reads it only once the tab's content
-has finished animating in (name visible / three level lines / node
-glyphs). Attributes → key from the column name (unknown name =
+profile to notice a character switch, never read. A screen is identified by the open tab (the glowing label), the badge
+element and a column signature of the header name; it is read once, from
+the per-pixel minimum of ~600 ms of settled frames (content finished
+animating in: name visible / three level lines / node glyphs), and again
+only when tab, element or name changes — sparkles and the idle animation
+change none of these. Attributes → key from the column name (unknown name =
 `Traveler<Element>`, element from the badge hue), level and ascension from
 `Level n / cap`; Constellation → lit nodes (bright ring); Talents → the
 first three white `Lv. n` lines (an alternate sprint or a wrapped name

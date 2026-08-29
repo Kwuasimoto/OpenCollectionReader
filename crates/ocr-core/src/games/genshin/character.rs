@@ -215,6 +215,27 @@ mod tests {
     }
 
     #[test]
+    fn header_signature_separates_names_but_not_sparkles() {
+        use crate::profile::same_header;
+        let s = &GENSHIN.character;
+        let name = |frame: &RgbaImage| {
+            let r = s.header_name;
+            s.header_name_print(&image::imageops::crop_imm(frame, r.x, r.y, r.w, r.h).to_image())
+        };
+        let frame = |file: &str| image::open(format!("{}/../../fixtures/screens/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap().to_rgba8();
+        let bennett = frame("character-attributes.png");
+        let bennett_again = frame("character-talents.png"); // same name, another tab
+        let xinyan = frame("character-talents-c6.png");
+        assert!(same_header(&name(&bennett), &name(&bennett_again)), "Bennett on two tabs is one name");
+        assert!(!same_header(&name(&bennett), &name(&xinyan)), "Bennett vs Xinyan");
+        let mut twinkle = bennett.clone();
+        for (x, y) in [(400u32, 30u32), (401, 30), (460, 60), (300, 70)] {
+            twinkle.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+        }
+        assert!(same_header(&name(&bennett), &name(&twinkle)), "sparkles are not a new name");
+    }
+
+    #[test]
     fn talent_numbers() {
         assert_eq!(parse_talent("Lv. 6").unwrap(), 6);
         assert_eq!(parse_talent("Lv. 13").unwrap(), 13);
