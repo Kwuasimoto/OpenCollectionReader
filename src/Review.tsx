@@ -295,8 +295,7 @@ export function Review() {
   const [characterForm, setCharacterForm] = useState<CharacterForm>(emptyCharacterForm());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Delete needs a second click; the arm is dropped when the sample changes. */
-  const [deleteArmed, setDeleteArmed] = useState(false);
+
 
   const current = list[index];
   const labeledCount = list.filter((s) => s.labeled).length;
@@ -316,7 +315,6 @@ export function Review() {
     let cancelled = false;
     setBusy(true);
     setDraft(null);
-    setDeleteArmed(false);
     void sampleDraft(current.id).then((r) => {
       if (cancelled) return;
       setBusy(false);
@@ -394,11 +392,9 @@ export function Review() {
 
   const remove = async () => {
     if (!current) return;
-    if (!deleteArmed) return setDeleteArmed(true);
     setBusy(true);
     const r = await sampleDelete(current.id);
     setBusy(false);
-    setDeleteArmed(false);
     if (!r.success) return setError(r.error);
     setError(null);
     // Dropping the entry keeps the index on what was the next sample.
@@ -774,10 +770,10 @@ export function Review() {
         <button
           onClick={() => void remove()}
           disabled={busy || !current}
-          className={`${button} ml-auto ${deleteArmed ? "border-red-700 bg-red-950/40 text-red-200" : "border-red-900 text-red-300"}`}
+          className={`${button} ml-auto border-red-900 text-red-300`}
           title="Remove this sample and its label from the samples folder"
         >
-          {deleteArmed ? "Click again to delete" : "Delete sample"}
+          Delete sample
         </button>
       </div>
     </div>
