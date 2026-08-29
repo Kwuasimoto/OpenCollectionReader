@@ -161,6 +161,22 @@ mod tests {
     }
 
     #[test]
+    fn fingerprint_tells_tabs_apart_but_ignores_particles() {
+        let s = &GENSHIN.character;
+        let a = composite("character-attributes.png");
+        let c = composite("character-constellation.png");
+        let t = composite("character-talents.png");
+        assert_ne!(s.fingerprint(&a), s.fingerprint(&c));
+        assert_ne!(s.fingerprint(&c), s.fingerprint(&t));
+        // A few drifting white particles must not count as a new screen.
+        let mut twinkle = t.clone();
+        for (i, (x, y)) in [(40u32, 300u32), (300, 500), (450, 700), (60, 1000), (400, 1200)].into_iter().enumerate() {
+            twinkle.put_pixel(x + i as u32, y, image::Rgba([255, 255, 255, 255]));
+        }
+        assert_eq!(s.fingerprint(&t), s.fingerprint(&twinkle));
+    }
+
+    #[test]
     fn bennett_has_two_constellations() {
         assert_eq!(count_constellations(&GENSHIN.character, &composite("character-constellation.png")), 2);
     }

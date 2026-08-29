@@ -138,6 +138,45 @@ impl CharacterScreen {
         (img.width(), img.height()) == self.composite_size()
     }
 
+    /// Coarse identity of a composite: the open tab, near-white pixel
+    /// counts of the text regions in buckets of 16, and each node's ring
+    /// brightness in tenths. Text changes move these; drifting particles
+    /// do not.
+    pub fn fingerprint(&self, img: &RgbaImage) -> u64 {
+        let bright = |r: Rect| -> u64 {
+            let mut n = 0u64;
+            for y in r.y..(r.y + r.h).min(img.height()) {
+                for x in r.x..(r.x + r.w).min(img.width()) {
+                    let [rr, g, b, _] = img.get_pixel(x, y).0;
+                    if rr.min(g).min(b) > 200 {
+                        n += 1;
+                    }
+                }
+            }
+            n / 16
+        };
+        let ring = |(cx, cy): (u32, u32)| -> u64 {
+            let (mut sum, mut n) = (0f32, 0u32);
+            for y in cy.saturating_sub(40)..=(cy + 40).min(img.height().saturating_sub(1)) {
+                for x in cx.saturating_sub(40)..=(cx + 40).min(img.width().saturating_sub(1)) {
+                    let d = ((x as f32 - cx as f32).powi(2) + (y as f32 - cy as f32).powi(2)).sqrt();
+                    if (30.0..=40.0).contains(&d) {
+                        let [r, g, b, _] = img.get_pixel(x, y).0;
+                        sum += f32::from(r.max(g).max(b)) / 255.0;
+                        n += 1;
+                    }
+                }
+            }
+            if n == 0 { 0 } else { (sum / n as f32 * 10.0) as u64 }
+        };
+        let mut parts: Vec<u64> = vec![self.active_tab(img).map_or(0, |t| t as u64 + 1)];
+        parts.extend([self.header.rect, self.name.rect, self.level.rect].map(bright));
+        parts.extend(self.talents.map(|t| bright(t.rect)));
+        parts.extend(self.nodes.map(ring));
+        // FNV-1a over the parts.
+        parts.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, p| (h ^ p).wrapping_mul(0x0100_0000_01b3))
+    }
+
     /// Which tab is open: the header must hold text and exactly one tab
     /// label must glow (≥500 near-white pixels in its band; inactive labels
     /// have none, the active one 1600–2800 on the fixtures).

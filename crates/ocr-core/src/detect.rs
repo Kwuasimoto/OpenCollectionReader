@@ -12,6 +12,9 @@ pub struct Detector {
     /// Whether a sample is worth watching at all (an item panel, a
     /// character tab); everything else resets the hold.
     gate: Box<dyn Fn(&RgbaImage) -> bool + Send>,
+    /// What "the same sample" means: an exact hash for the static Bag
+    /// panel, a coarse fingerprint for the animated character screen.
+    fingerprint: Box<dyn Fn(&RgbaImage) -> u64 + Send>,
     /// Hash of the sample most recently handed to recognition.
     last_emitted: Option<u64>,
     /// Candidate hash and how many consecutive samples have matched it.
@@ -19,18 +22,23 @@ pub struct Detector {
 }
 
 impl Detector {
-    pub fn new(gate: impl Fn(&RgbaImage) -> bool + Send + 'static) -> Self {
-        Self { gate: Box::new(gate), last_emitted: None, pending: None }
+    pub fn new(
+        gate: impl Fn(&RgbaImage) -> bool + Send + 'static,
+        fingerprint: impl Fn(&RgbaImage) -> u64 + Send + 'static,
+    ) -> Self {
+        Self { gate: Box::new(gate), fingerprint: Box::new(fingerprint), last_emitted: None, pending: None }
     }
 
-    /// Bag item panels (artifacts, weapons).
+    /// Bag item panels (artifacts, weapons): static, so exact pixels.
     pub fn for_panels(profile: &'static GameProfile) -> Self {
-        Self::new(move |img| looks_like_item(&profile.regions, img))
+        Self::new(move |img| looks_like_item(&profile.regions, img), hash_panel)
     }
 
-    /// Character screen composites with a data-bearing tab open.
+    /// Character screen composites with a data-bearing tab open. Star
+    /// particles drift behind the text, so equality is judged on a coarse
+    /// fingerprint of the text regions and constellation rings instead.
     pub fn for_characters(profile: &'static GameProfile) -> Self {
-        Self::new(move |img| profile.character.active_tab(img).is_some())
+        Self::new(move |img| profile.character.active_tab(img).is_some(), move |img| profile.character.fingerprint(img))
     }
 
     /// Feed one sample. Returns it when the gate accepts it, it has held
@@ -41,7 +49,7 @@ impl Detector {
             self.pending = None;
             return None;
         }
-        let hash = hash_panel(panel);
+        let hash = (self.fingerprint)(panel);
         if self.last_emitted == Some(hash) {
             self.pending = None;
             return None;
