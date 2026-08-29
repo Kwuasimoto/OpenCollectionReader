@@ -9,6 +9,7 @@ Writes models/<game>.onnx and models/<game>.charset.txt at the repo root.
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 import time
@@ -95,6 +96,7 @@ def main() -> None:
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--game", default="genshin")
     ap.add_argument("--data", default=str(ROOT / "data"))
+    ap.add_argument("--run", default=time.strftime("run-%Y%m%d-%H%M"), help="name under training/runs/ for metrics.csv, config.json, summary.json, metrics.png")
     args = ap.parse_args()
 
     torch.manual_seed(0)
@@ -105,6 +107,29 @@ def main() -> None:
     train_samples = split(samples, args.split)
     val_samples = split(samples, {"even": "odd", "odd": "even", "all": "all"}[args.split], validation=True)
     print(f"{len(samples)} lines, charset {len(charset)}, train {len(train_samples)}, val {len(val_samples)}, device {device}")
+    run_dir = ROOT / "runs" / args.run
+    run_dir.mkdir(parents=True, exist_ok=True)
+    synthetic = sum(1 for s in samples if s.sample_id < 0)
+    (run_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "run": args.run,
+                "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "split": args.split,
+                "epochs": args.epochs,
+                "batch": args.batch,
+                "lr": args.lr,
+                "game": args.game,
+                "lines": {"real": len(samples) - synthetic, "synthetic": synthetic, "train": len(train_samples), "val": len(val_samples)},
+                "charset": len(charset),
+                "device": str(device),
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    metrics = (run_dir / "metrics.csv").open("w", encoding="utf-8", newline="")
+    metrics.write("epoch,loss,val_line_acc,val_cer,seconds\n")
 
     train_loader = DataLoader(LineDataset(train_samples, index, train=True), batch_size=args.batch, shuffle=True, collate_fn=collate)
     val_loader = DataLoader(LineDataset(val_samples, index, train=False), batch_size=args.batch, shuffle=False, collate_fn=collate)
@@ -135,6 +160,8 @@ def main() -> None:
             loss_sum += loss.item()
         acc, char_err, wrong = evaluate(model, val_loader, charset, device)
         print(f"epoch {epoch:3d}  loss {loss_sum / max(1, len(train_loader)):.3f}  val line-acc {acc * 100:5.1f}%  CER {char_err * 100:4.2f}%  ({time.time() - t0:.0f}s)")
+        metrics.write(f"{epoch},{loss_sum / max(1, len(train_loader)):.4f},{acc * 100:.2f},{char_err * 100:.3f},{time.time() - t0:.0f}\n")
+        metrics.flush()
         if acc >= best:
             best = acc
             torch.save(model.state_dict(), ROOT / f"{args.game}-{args.split}.pt")
@@ -142,8 +169,33 @@ def main() -> None:
                 print("   sample errors: " + "; ".join(f"{p!r} != {t!r}" for p, t in wrong[:4]))
 
     model.load_state_dict(torch.load(ROOT / f"{args.game}-{args.split}.pt", map_location=device))
+    metrics.close()
     acc, char_err, wrong = evaluate(model, val_loader, charset, device)
     print(f"best val line-acc {acc * 100:.1f}%  CER {char_err * 100:.2f}%  ({len(wrong)} wrong of {len(val_samples)})")
+    (run_dir / "summary.json").write_text(
+        json.dumps(
+            {
+                "run": args.run,
+                "finished": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "best_val_line_acc": round(acc * 100, 2),
+                "best_val_cer": round(char_err * 100, 3),
+                "val_wrong": len(wrong),
+                "val_total": len(val_samples),
+                "parameters": sum(p.numel() for p in model.parameters()),
+                "model": f"models/{args.game}.onnx",
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    try:
+        import plot as plot_module
+
+        rows = plot_module.rows_from_csv(run_dir / "metrics.csv")
+        plot_module.plot(rows, run_dir / "metrics.png", f"{args.run}: {len(rows)} epochs")
+        print(plot_module.markdown(rows, args.run))
+    except Exception as e:  # a missing matplotlib must not lose the model
+        print(f"(plot skipped: {e})")
     for p, t in wrong[:30]:
         print(f"   {p!r} != {t!r}")
     export(model, charset, args.game, device)
