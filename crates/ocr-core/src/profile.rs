@@ -193,10 +193,20 @@ impl CharacterScreen {
             }
             n
         };
+        // The header text is warm cream, (211,188,142) on the fixtures, so
+        // it gets its own test: ≥300 pixels with every channel above 120
+        // (the fixtures have ~1000); the tab glow does the discriminating.
         let h = self.header.rect;
-        // The header text is cream, so only its brightest ~80 pixels pass
-        // the near-white test; the tab glow does the real discriminating.
-        if bright(h.x, h.y, h.x + h.w, h.y + h.h) < 50 {
+        let mut header_ink = 0u32;
+        for y in h.y..(h.y + h.h).min(composite.height()) {
+            for x in h.x..(h.x + h.w).min(composite.width()) {
+                let [r, g, b, _] = composite.get_pixel(x, y).0;
+                if r.min(g).min(b) > 120 {
+                    header_ink += 1;
+                }
+            }
+        }
+        if header_ink < 300 {
             return None;
         }
         let (x0, x1) = self.tab_x_range;

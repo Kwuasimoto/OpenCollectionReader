@@ -73,7 +73,8 @@ pub static GENSHIN: GameProfile = GameProfile {
     character: CharacterScreen {
         left: Rect::new(0, 0, 480, 540),
         column: Rect::new(1400, 100, 520, 800),
-        header: region(125, 20, 355, 62, Ground::Header, Font::CharName),
+        // Ends before the `Q` key badge at x≈478.
+        header: region(125, 20, 345, 62, Ground::Header, Font::CharName),
         tab_x_range: (100, 480),
         tabs: [(Tab::Attributes, 155), (Tab::Constellation, 363), (Tab::Talents, 433)],
         name: region(62, 568, 340, 42, Ground::Header, Font::CharName),

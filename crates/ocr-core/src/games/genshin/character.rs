@@ -54,7 +54,17 @@ pub fn parse_talent(s: &str) -> Result<u8, ParseError> {
 pub fn read(screen: &CharacterScreen, tab: Tab, text: &CharacterText, composite: &RgbaImage) -> Result<Reading, ParseError> {
     let c = &text.confidence;
     gate("header", c.header)?;
-    let who = parse_header(&text.header)?;
+    let mut who = parse_header(&text.header)?;
+    // The Attributes column repeats the name in a larger face; when it
+    // snaps to a known character it outranks the header's reading. The
+    // Traveler's column shows the player's name, which snaps to nothing,
+    // so the header's elemental key stands.
+    if tab == Tab::Attributes && c.name >= crate::ocr::MIN_CONFIDENCE {
+        if let Some(key) = vocab::snap_character(&text.name) {
+            who.key = key.to_string();
+            who.display = text.name.trim().to_string();
+        }
+    }
     let data = match tab {
         Tab::Attributes => {
             gate("level", c.level)?;
@@ -202,6 +212,21 @@ mod tests {
         let r = read(&GENSHIN.character, Tab::Talents, &text, &composite("character-talents-c6.png")).unwrap();
         assert_eq!(r.who.key, "Xinyan");
         assert_eq!(r.data, TabData::Talents { auto: 1, skill: 1, burst: 1, boosted: [false, true, true] });
+    }
+
+    #[test]
+    fn column_name_outranks_a_garbled_header_on_attributes() {
+        let text = CharacterText {
+            header: "Geo/ongli 1".into(),
+            name: "Zhongli".into(),
+            level: "Level 80 / 80".into(),
+            talents: Default::default(),
+            confidence: CharacterConfidence::uniform(1.0),
+        };
+        let r = read(&GENSHIN.character, Tab::Attributes, &text, &composite("character-attributes.png")).unwrap();
+        assert_eq!(r.who.key, "Zhongli");
+        let traveler = CharacterText { header: "Geo / Eros".into(), name: "Eros".into(), ..text };
+        assert_eq!(read(&GENSHIN.character, Tab::Attributes, &traveler, &composite("character-attributes.png")).unwrap().who.key, "TravelerGeo");
     }
 
     #[test]

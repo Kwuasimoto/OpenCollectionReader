@@ -163,6 +163,7 @@ pub fn start(
                     detector: Detector::for_panels(profile),
                     character_detector: Detector::for_characters(profile),
                     drafts: HashMap::new(),
+                    last_character_screen: None,
                     session_count: 0,
                     weapon_session_count: 0,
                     sample_count,
@@ -194,6 +195,9 @@ struct Session {
     character_detector: Detector,
     /// Character tabs seen so far, by character key.
     drafts: HashMap<String, CharacterDraft>,
+    /// Tab + text of the last character screen read, so a fingerprint
+    /// wobble on an unchanged screen costs nothing.
+    last_character_screen: Option<String>,
     session_count: usize,
     weapon_session_count: usize,
     sample_count: usize,
@@ -348,12 +352,17 @@ impl Session {
         let Some(tab) = self.profile.character.active_tab(&composite) else {
             return;
         };
-        self.record_sample(&composite);
         let started = Instant::now();
         let text = match ocr::read_character_screen(self.recognizer.as_ref(), self.profile, tab, &composite) {
             Ok(text) => text,
             Err(e) => return self.reject(format!("ocr: {e}"), &composite),
         };
+        let signature = format!("{tab:?}|{}|{}|{}|{:?}", text.header, text.name, text.level, text.talents);
+        if self.last_character_screen.as_deref() == Some(signature.as_str()) {
+            return;
+        }
+        self.last_character_screen = Some(signature);
+        self.record_sample(&composite);
         log::debug!("character {tab:?} text: {text:?}");
         let reading = match (self.profile.read_character)(&self.profile.character, tab, &text, &composite) {
             Ok(reading) => reading,
