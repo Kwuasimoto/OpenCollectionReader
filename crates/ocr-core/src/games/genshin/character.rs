@@ -295,7 +295,7 @@ mod tests {
                     candidates.iter().map(|c| c.rect.y + 6).collect::<Vec<_>>()
                 );
             }
-            assert!(candidates.len() <= 9, "{file}: {} candidates", candidates.len());
+            assert!(candidates.len() <= 12, "{file}: {} candidates", candidates.len());
         }
     }
 

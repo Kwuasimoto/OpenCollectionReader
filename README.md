@@ -34,7 +34,7 @@ Accuracy of the shipped model on the labeled corpus (`cargo test -p ocr-core --t
 |---|---|---|
 | artifacts (5★ and 4★, 20 sets, 31 characters) | 370 | 370 (100%) |
 | weapons (3★–5★, all types) | 34 | 34 (100%) |
-| character tabs (Attributes / Constellation / Talents) | 91 | 87 (95.6%) — Anemo 12/12, Cryo 14/14, Dendro 9/9, Electro 21/21, Hydro 8/8, Geo 10/12, Pyro 13/15 |
+| character tabs (Attributes / Constellation / Talents) | 91 | 90 (98.9%) — Anemo 12/12, Cryo 13/14, Dendro 9/9, Electro 21/21, Geo 12/12, Hydro 8/8, Pyro 15/15 |
 
 "Perfect" is strict: one wrong digit, a wrong boost flag or a low-confidence
 region counts as a miss, and nothing wrong is ever accepted (0 wrong-but-accepted

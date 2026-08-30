@@ -253,7 +253,7 @@ pub fn read_character_screen(
         // Read candidates top to bottom; the first three that read like a
         // level are the combat talents (names and passives never do).
         let mut found = 0;
-        for candidate in s.talent_candidates(composite).into_iter().take(9) {
+        for candidate in s.talent_candidates(composite).into_iter().take(12) {
             let (t, c) = read(candidate)?;
             if looks_like_level(&t) {
                 talents[found] = t;

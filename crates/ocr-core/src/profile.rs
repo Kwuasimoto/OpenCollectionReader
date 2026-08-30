@@ -294,8 +294,12 @@ impl CharacterScreen {
     /// side is a name and is not a candidate. Candidates for the reader to
     /// confirm, top to bottom.
     fn talent_bands(&self, img: &RgbaImage) -> Vec<(u32, u32)> {
+        // Thresholds from the labeled corpus (29 Talents screens): level
+        // rows show 3-13 edges at |Δluma|>30 and none in the window's left
+        // 40 px; name rows ~26 edges with 10-17 on the left; scene rows
+        // mostly 0, up to ~10, with at most ~4 on the left.
         let s = self.talent_search;
-        let short_from = s.x + 18;
+        let short_from = s.x + 40;
         let luma = |x: u32, y: u32| -> i32 {
             let [r, g, b, _] = img.get_pixel(x, y).0;
             (i32::from(r) * 299 + i32::from(g) * 587 + i32::from(b) * 114) / 1000
@@ -304,7 +308,7 @@ impl CharacterScreen {
             // (edges in the window, of which left of `short_from`)
             let (mut n, mut left) = (0u32, 0u32);
             for x in (s.x + 1)..(s.x + s.w).min(img.width()) {
-                if (luma(x, y) - luma(x - 1, y)).abs() > 45 {
+                if (luma(x, y) - luma(x - 1, y)).abs() > 30 {
                     n += 1;
                     if x < short_from {
                         left += 1;
@@ -316,19 +320,30 @@ impl CharacterScreen {
         let mut bands: Vec<(u32, u32)> = Vec::new();
         let mut start: Option<u32> = None;
         let mut long_rows = 0u32;
+        let mut gap = 0u32;
         for y in s.y..=(s.y + s.h).min(img.height()) {
             let (n, left) = if y < s.y + s.h && y < img.height() { row(y) } else { (0, 0) };
-            let ink = n >= 6;
+            let ink = n >= 4;
             match (start, ink) {
                 (None, true) => {
                     start = Some(y);
-                    long_rows = u32::from(left > 1);
+                    long_rows = u32::from(left > 5);
+                    gap = 0;
                 }
-                (Some(_), true) => long_rows += u32::from(left > 1),
+                (Some(_), true) => {
+                    long_rows += u32::from(left > 5);
+                    gap = 0;
+                }
                 (Some(y0), false) => {
-                    let h = y - y0;
+                    // A thin glyph row can drop below the edge count; bridge
+                    // gaps of up to two rows before closing the band.
+                    gap += 1;
+                    if gap <= 2 && y + 1 < s.y + s.h {
+                        continue;
+                    }
+                    let h = y - y0 - gap;
                     if (6..=26).contains(&h) && long_rows <= 2 {
-                        bands.push((y0, y));
+                        bands.push((y0, y0 + h));
                     }
                     start = None;
                 }
