@@ -73,11 +73,15 @@ fn remove_focus_border(window: &tauri::WebviewWindow) {
         ) -> i32;
     }
     const DWMWA_BORDER_COLOR: u32 = 34;
-    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+    /// COLORREF (0x00BBGGRR) of the app's surface-0 `#0a0e16`. Painting the
+    /// border in the app's own ground beats COLOR_NONE: with NONE some
+    /// Windows builds still draw the top resize hairline in the theme
+    /// colour; an explicit colour covers every edge, focused or not.
+    const SURFACE_0: u32 = 0x0016_0E0A;
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    let color = DWMWA_COLOR_NONE;
+    let color = SURFACE_0;
     let rc = unsafe { DwmSetWindowAttribute(hwnd.0, DWMWA_BORDER_COLOR, (&raw const color).cast(), 4) };
     if rc != 0 {
         log::warn!("could not remove the window focus border (HRESULT {rc:#x})");

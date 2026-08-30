@@ -4,11 +4,38 @@ import { logTail } from "./lib/commands";
 const POLL_MS = 1000;
 const LINES = 200;
 
-function lineClass(line: string): string {
-  if (line.includes("[ERROR]")) return "text-stop";
-  if (line.includes("[WARN]")) return "text-warn";
-  if (line.includes("[DEBUG]")) return "text-ink-faint";
-  return "text-ink-dim";
+const LEVEL_TONE: Record<string, { tag: string; msg: string }> = {
+  ERROR: { tag: "border-stop/40 text-stop", msg: "text-stop" },
+  WARN: { tag: "border-warn/40 text-warn", msg: "text-warn" },
+  DEBUG: { tag: "border-line text-ink-faint", msg: "text-ink-faint" },
+  INFO: { tag: "border-line text-ink-dim", msg: "text-ink-dim" },
+};
+
+/** `[date][time][LEVEL][target] message` from tauri-plugin-log. */
+const LINE = /^\[[\d-]+\]\[([\d:]+)\]\[(\w+)\]\[([^\]]*)\]\s?(.*)$/s;
+
+/** The module path, without the crate noise. */
+function shortTarget(target: string): string {
+  return target.replace("opencollectionreader_lib", "app").replace("ocr_core::", "");
+}
+
+function LogLine({ line }: { line: string }) {
+  const m = line.match(LINE);
+  if (!m) {
+    return <div className="whitespace-pre-wrap break-words text-ink-dim">{line}</div>;
+  }
+  const [, time, level, target, msg] = m;
+  const tone = LEVEL_TONE[level] ?? LEVEL_TONE.INFO;
+  return (
+    <div className="flex items-baseline gap-2 py-px">
+      <span className="shrink-0 text-ink-faint">{time}</span>
+      <span className={`w-12 shrink-0 border text-center text-[9px] font-semibold tracking-wider ${tone.tag}`}>{level}</span>
+      <span className="w-20 shrink-0 truncate text-[10px] text-ink-faint/80" title={target}>
+        {shortTarget(target)}
+      </span>
+      <span className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${tone.msg}`}>{msg}</span>
+    </div>
+  );
 }
 
 export function LogPane() {
@@ -57,16 +84,12 @@ export function LogPane() {
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="flex-1 overflow-auto px-3 py-2 font-mono text-xs leading-5 whitespace-pre"
+        className="flex-1 overflow-x-hidden overflow-y-auto px-3 py-2 font-mono text-xs leading-5"
       >
         {lines.length === 0 ? (
           <span className="text-ink-faint">No log lines yet.</span>
         ) : (
-          lines.map((line, i) => (
-            <div key={i} className={lineClass(line)}>
-              {line}
-            </div>
-          ))
+          lines.map((line, i) => <LogLine key={i} line={line} />)
         )}
       </div>
     </div>
