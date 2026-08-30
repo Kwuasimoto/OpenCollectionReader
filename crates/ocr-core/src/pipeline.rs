@@ -187,6 +187,7 @@ pub fn start(
                     detector: Detector::for_panels(profile),
                     drafts: HashMap::new(),
                     last_screen: None,
+                    retries: 0,
                     screen_hold: None,
                     current: None,
                     pending: Vec::new(),
@@ -222,6 +223,9 @@ struct Session {
     drafts: HashMap<String, CharacterDraft>,
     /// The character screen read last; the same one is not read again.
     last_screen: Option<ScreenKey>,
+    /// How often the current screen was read and rejected: the content may
+    /// have been caught mid-fade, so it is read again a few times.
+    retries: u8,
     /// Settled frames of the character screen being held before it is
     /// read. Sparkles drift between frames while text stays put, so the
     /// per-pixel minimum over [`CHARACTER_HOLD_FRAMES`] of them wipes them
@@ -427,6 +431,8 @@ impl Session {
         };
         let tab = key.tab;
         let header_print = key.header.clone();
+        let same_as_last = self.last_screen.as_ref().is_some_and(|last| last.same(&key));
+        self.retries = if same_as_last { self.retries + 1 } else { 0 };
         self.last_screen = Some(key);
         let started = Instant::now();
         let text = match ocr::read_character_screen(self.recognizer.as_ref(), self.profile, tab, &composite) {
@@ -441,7 +447,17 @@ impl Session {
                 log::debug!("skipped: {e}");
                 return;
             }
-            Err(e) => return self.reject(format!("{e} — text: {text:?}"), &composite),
+            Err(e) => {
+                // Read too early (text still fading in) or genuinely
+                // unreadable: try again a couple of times before giving up
+                // on this screen until it changes.
+                if self.retries < 3 {
+                    log::info!("character {tab:?}: {e}; will read again");
+                    self.last_screen = None;
+                    return;
+                }
+                return self.reject(format!("{e} — text: {text:?}"), &composite);
+            }
         };
         log::info!("character {tab:?}: {:?} in {}ms", reading.data, started.elapsed().as_millis());
         match reading.who {
@@ -605,6 +621,7 @@ fn run(session: Session, stop: Arc<AtomicBool>) {
                 let mut s = lock(&session);
                 s.detector.reset();
                 s.last_screen = None;
+                s.retries = 0;
                 s.screen_hold = None;
                 s.set_state(State::Searching, "Game window closed — waiting for it to come back");
             }

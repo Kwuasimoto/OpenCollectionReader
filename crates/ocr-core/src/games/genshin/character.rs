@@ -309,7 +309,7 @@ mod tests {
         for ok in ["Lv. 1", "Lv. 13", "L. 4", "Lv.9", "•Lv. 2", "Lv. 1•", "Lv. 6."] {
             assert!(looks_like_level(ok), "{ok:?}");
         }
-        for bad in ["Fortune", "75 / Type II", "1x", "•,AC", "F VI0S", "", "Creation - 6308"] {
+        for bad in ["Fortune", "75 / Type II", "1x", "•,AC", "F VI0S", "", "Creation - 6308", "1 s,5", "7 1 1,1", "C T1"] {
             assert!(!looks_like_level(bad), "{bad:?}");
         }
     }

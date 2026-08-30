@@ -279,7 +279,24 @@ impl CharacterScreen {
         };
         match tab {
             Tab::Attributes => white_in(self.name.rect) >= 150,
-            Tab::Talents => self.talent_bands(img).len() >= 3,
+            // Ember flecks on a Pyro scene make edges too; a level line
+            // also has a run of white (or boost-cyan) text pixels.
+            Tab::Talents => {
+                let texty = |r: Rect| -> u32 {
+                    let mut n = 0u32;
+                    for y in r.y..(r.y + r.h).min(img.height()) {
+                        for x in r.x..(r.x + r.w).min(img.width()) {
+                            let [rr, g, b, _] = img.get_pixel(x, y).0;
+                            let (lo, hi) = (rr.min(g).min(b), rr.max(g).max(b));
+                            if (lo > 150 && hi - lo < 60) || (rr < 120 && g > 200 && b > 200) {
+                                n += 1;
+                            }
+                        }
+                    }
+                    n
+                };
+                self.talent_candidates(img).iter().filter(|c| texty(c.rect) >= 20).count() >= 3
+            }
             Tab::Constellation => {
                 self.nodes.iter().map(|&(cx, cy)| white_in(Rect::new(cx.saturating_sub(10), cy.saturating_sub(10), 20, 20))).sum::<u32>() >= 120
             }

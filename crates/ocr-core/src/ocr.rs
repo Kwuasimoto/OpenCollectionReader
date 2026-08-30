@@ -226,7 +226,10 @@ pub fn looks_like_level(text: &str) -> bool {
     let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let t = t.trim_end_matches(|c: char| !c.is_alphanumeric());
     let digits = t.chars().rev().take_while(char::is_ascii_digit).count();
-    (1..=2).contains(&digits) && t.chars().count() - digits <= 4
+    let prefix: String = t.chars().take(t.chars().count().saturating_sub(digits)).filter(|c| c.is_alphanumeric()).collect();
+    // `Lv.`, `L.`, `•Lv.` — never another number (`1 s,5`, `7 1 1,1`) or
+    // stray letters (`C T1`).
+    (1..=2).contains(&digits) && matches!(prefix.as_str(), "" | "Lv" | "L" | "v" | "LV" | "lv" | "l")
 }
 
 pub fn read_character_screen(
