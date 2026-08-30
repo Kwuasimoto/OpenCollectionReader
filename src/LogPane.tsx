@@ -19,6 +19,77 @@ function shortTarget(target: string): string {
   return target.replace("opencollectionreader_lib", "app").replace("ocr_core::", "");
 }
 
+/** Groups this short stay on one line; longer ones expand. */
+const INLINE_MAX = 44;
+
+/** Matching close index per open delimiter, string-aware; null when the
+ *  line's braces don't balance (then it renders as-is). */
+function matchDelims(s: string): Map<number, number> | null {
+  const match = new Map<number, number>();
+  const stack: number[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '"') {
+      i++;
+      while (i < s.length && (s[i] !== '"' || s[i - 1] === "\\")) i++;
+      continue;
+    }
+    if (c === "{" || c === "[") stack.push(i);
+    else if (c === "}" || c === "]") {
+      const open = stack.pop();
+      if (open === undefined || (s[open] === "{" ? "}" : "]") !== c) return null;
+      match.set(open, i);
+    }
+  }
+  return stack.length === 0 ? match : null;
+}
+
+/** Rust-debug / JSON payloads in a log message, indented: a group short
+ *  enough stays inline, a longer one breaks one field per line. */
+function prettyMessage(msg: string): string {
+  if (!/[{[]/.test(msg)) return msg;
+  const match = matchDelims(msg);
+  if (!match) return msg;
+  let out = "";
+  let depth = 0;
+  const pad = () => "  ".repeat(depth);
+  for (let i = 0; i < msg.length; i++) {
+    const c = msg[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < msg.length && (msg[j] !== '"' || msg[j - 1] === "\\")) j++;
+      out += msg.slice(i, j + 1);
+      i = j;
+      continue;
+    }
+    if (c === "{" || c === "[") {
+      const close = match.get(i);
+      if (close !== undefined && close - i <= INLINE_MAX) {
+        out += msg.slice(i, close + 1); // small leaf: verbatim
+        i = close;
+      } else {
+        depth++;
+        out += c + "\n" + pad();
+        if (msg[i + 1] === " ") i++;
+      }
+      continue;
+    }
+    if (c === "}" || c === "]") {
+      depth = Math.max(0, depth - 1);
+      out = out.replace(/ $/, "");
+      out += "\n" + pad() + c;
+      continue;
+    }
+    if (c === "," && depth > 0) {
+      out += ",\n" + pad();
+      if (msg[i + 1] === " ") i++;
+      continue;
+    }
+    out += c;
+  }
+  return out;
+}
+
 function LogLine({ line }: { line: string }) {
   const m = line.match(LINE);
   if (!m) {
@@ -33,7 +104,7 @@ function LogLine({ line }: { line: string }) {
       <span className="w-20 shrink-0 truncate text-[10px] text-ink-faint/80" title={target}>
         {shortTarget(target)}
       </span>
-      <span className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${tone.msg}`}>{msg}</span>
+      <span className={`min-w-0 flex-1 whitespace-pre-wrap break-words ${tone.msg}`}>{prettyMessage(msg)}</span>
     </div>
   );
 }
