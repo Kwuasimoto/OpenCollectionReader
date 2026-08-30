@@ -18,9 +18,9 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Manager, State};
 
 #[derive(Default)]
-pub struct ReviewState(Mutex<Option<Box<dyn TextRecognizer + Send>>>);
+pub struct ReviewState(Mutex<Option<Box<dyn TextRecognizer + Send + Sync>>>);
 
-fn recognizer<'a>(state: &'a ReviewState) -> Result<MutexGuard<'a, Option<Box<dyn TextRecognizer + Send>>>, String> {
+fn recognizer<'a>(state: &'a ReviewState) -> Result<MutexGuard<'a, Option<Box<dyn TextRecognizer + Send + Sync>>>, String> {
     let mut slot = state.0.lock().unwrap_or_else(|p| p.into_inner());
     if slot.is_none() {
         *slot = Some(build_recognizer(&GENSHIN).map_err(|e| e.to_string())?);

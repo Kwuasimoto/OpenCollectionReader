@@ -39,7 +39,7 @@ fn expected_artifact(row: &Value) -> Artifact {
 #[test]
 fn corpus_accuracy() {
     let engine = std::env::var("OCR_ENGINE").unwrap_or_else(|_| "crnn".into());
-    let recognizer: Box<dyn TextRecognizer> = match engine.as_str() {
+    let recognizer: Box<dyn TextRecognizer + Sync> = match engine.as_str() {
         #[cfg(feature = "windows-ocr")]
         "windows" => Box::new(ocr_core::ocr::WindowsOcr::new().expect("Windows OCR")),
         #[cfg(feature = "crnn")]

@@ -68,7 +68,8 @@ pub trait TextRecognizer {
 
 /// The recognizer the profile asks for: the game's line model when it has
 /// been trained, otherwise Windows OCR when that engine is compiled in.
-pub fn build_recognizer(profile: &GameProfile) -> Result<Box<dyn TextRecognizer + Send>, OcrError> {
+/// `Sync` because the panel readers fan regions out across threads.
+pub fn build_recognizer(profile: &GameProfile) -> Result<Box<dyn TextRecognizer + Send + Sync>, OcrError> {
     #[cfg(feature = "crnn")]
     if !profile.model.is_empty() {
         return Ok(Box::new(crate::crnn::CrnnRecognizer::from_profile(profile)?));
@@ -148,7 +149,17 @@ pub struct WeaponText {
     pub confidence: WeaponConfidence,
 }
 
-pub fn read_weapon_panel(ocr: &dyn TextRecognizer, profile: &GameProfile, panel: &RgbaImage) -> Result<WeaponText, OcrError> {
+/// Collects one fanned-out line read; a panicked reader thread is an
+/// error on that panel, not a crash.
+fn join_read<T>(handle: std::thread::ScopedJoinHandle<'_, Result<T, OcrError>>) -> Result<T, OcrError> {
+    handle.join().unwrap_or_else(|_| Err(OcrError::Recognize("line reader panicked".into())))
+}
+
+pub fn read_weapon_panel(
+    ocr: &(dyn TextRecognizer + Sync),
+    profile: &GameProfile,
+    panel: &RgbaImage,
+) -> Result<WeaponText, OcrError> {
     let (got_w, got_h) = (panel.width(), panel.height());
     let (want_w, want_h) = (profile.panel.w, profile.panel.h);
     if (got_w, got_h) != (want_w, want_h) {
@@ -159,15 +170,42 @@ pub fn read_weapon_panel(ocr: &dyn TextRecognizer, profile: &GameProfile, panel:
         let r = ocr.recognize_with_confidence(region, &crop(panel, region))?;
         Ok((r.text.trim().to_string(), r.confidence))
     };
-    let (equipped, equipped_c) =
-        if has_equipped_strip(&profile.regions, panel) { read(w.equipped)? } else { (String::new(), 1.0) };
-    let (name, name_c) = read(w.name)?;
-    let (kind, kind_c) = read(w.kind)?;
-    let (secondary_label, secondary_label_c) = read(w.secondary_label)?;
-    let (secondary_value, secondary_value_c) = read(w.secondary_value)?;
-    let (base_atk, base_atk_c) = read(w.base_atk_value)?;
-    let (level, level_c) = read(w.level)?;
-    let (refinement, refinement_c) = read(w.refinement)?;
+    let read = &read;
+    let equipped_region = has_equipped_strip(&profile.regions, panel).then_some(w.equipped);
+    // Every region is an independent model pass; fan them out so the panel
+    // costs about one pass of wall time instead of eight.
+    type Line = (String, f32);
+    #[allow(clippy::type_complexity)]
+    let (name, kind, secondary, secondary_value, base_atk, level, refinement, equipped): (
+        Line, Line, Line, Line, Line, Line, Line, Line,
+    ) = std::thread::scope(|scope| -> Result<_, OcrError> {
+        let name = scope.spawn(move || read(w.name));
+        let kind = scope.spawn(move || read(w.kind));
+        let secondary = scope.spawn(move || read(w.secondary_label));
+        let secondary_value = scope.spawn(move || read(w.secondary_value));
+        let base_atk = scope.spawn(move || read(w.base_atk_value));
+        let level = scope.spawn(move || read(w.level));
+        let refinement = scope.spawn(move || read(w.refinement));
+        let equipped = equipped_region.map(|r| scope.spawn(move || read(r)));
+        Ok((
+            join_read(name)?,
+            join_read(kind)?,
+            join_read(secondary)?,
+            join_read(secondary_value)?,
+            join_read(base_atk)?,
+            join_read(level)?,
+            join_read(refinement)?,
+            equipped.map(join_read).transpose()?.unwrap_or((String::new(), 1.0)),
+        ))
+    })?;
+    let (name, name_c) = name;
+    let (kind, kind_c) = kind;
+    let (secondary_label, secondary_label_c) = secondary;
+    let (secondary_value, secondary_value_c) = secondary_value;
+    let (base_atk, base_atk_c) = base_atk;
+    let (level, level_c) = level;
+    let (refinement, refinement_c) = refinement;
+    let (equipped, equipped_c) = equipped;
     Ok(WeaponText {
         name,
         kind,
@@ -233,7 +271,7 @@ pub fn looks_like_level(text: &str) -> bool {
 }
 
 pub fn read_character_screen(
-    ocr: &dyn TextRecognizer,
+    ocr: &(dyn TextRecognizer + Sync),
     profile: &GameProfile,
     tab: crate::profile::Tab,
     composite: &RgbaImage,
@@ -249,17 +287,23 @@ pub fn read_character_screen(
         let r = ocr.recognize_with_confidence(region, &crop(composite, region))?;
         Ok((r.text.trim().to_string(), r.confidence))
     };
+    let read = &read;
     let (name, name_c) = if tab == Tab::Attributes { read(s.name)? } else { (String::new(), 1.0) };
     let (level, level_c) = if tab == Tab::Attributes { read(s.level)? } else { (String::new(), 1.0) };
     let mut talents: [String; 3] = Default::default();
     let mut talents_c = [1.0f32; 3];
     let mut talent_boxes = s.talents.map(|r| r.rect);
     if tab == Tab::Talents {
-        // Read candidates top to bottom; the first three that read like a
-        // level are the combat talents (names and passives never do).
+        // Read every candidate concurrently, then keep the first three,
+        // top to bottom, that read like a level (names and passives never
+        // do) — the combat talents.
+        let candidates: Vec<Region> = s.talent_candidates(composite).into_iter().take(12).collect();
+        let reads: Vec<(String, f32)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = candidates.iter().map(|&r| scope.spawn(move || read(r))).collect();
+            handles.into_iter().map(join_read).collect::<Result<_, OcrError>>()
+        })?;
         let mut found = 0;
-        for candidate in s.talent_candidates(composite).into_iter().take(12) {
-            let (t, c) = read(candidate)?;
+        for (candidate, (t, c)) in candidates.iter().zip(reads) {
             if looks_like_level(&t) {
                 talents[found] = t;
                 talents_c[found] = c;
@@ -299,7 +343,11 @@ pub fn has_equipped_strip(regions: &Regions, panel: &RgbaImage) -> bool {
     r >= 240 && g >= 215 && b <= 205 && g > b.saturating_add(25)
 }
 
-pub fn read_panel(ocr: &dyn TextRecognizer, profile: &GameProfile, panel: &RgbaImage) -> Result<PanelText, OcrError> {
+pub fn read_panel(
+    ocr: &(dyn TextRecognizer + Sync),
+    profile: &GameProfile,
+    panel: &RgbaImage,
+) -> Result<PanelText, OcrError> {
     let (got_w, got_h) = (panel.width(), panel.height());
     let (want_w, want_h) = (profile.panel.w, profile.panel.h);
     if (got_w, got_h) != (want_w, want_h) {
@@ -310,20 +358,40 @@ pub fn read_panel(ocr: &dyn TextRecognizer, profile: &GameProfile, panel: &RgbaI
         let r = ocr.recognize_with_confidence(region, &crop(panel, region))?;
         Ok((r.text.trim().to_string(), r.confidence))
     };
-    let mut rows = Vec::with_capacity(regions.body_rows);
-    let mut row_confidence = Vec::with_capacity(regions.body_rows);
-    for i in 0..regions.body_rows {
-        let (text, c) = read(regions.body_row(i))?;
+    let read = &read;
+    let equipped_region = has_equipped_strip(regions, panel).then_some(regions.equipped);
+    // ~15 independent model passes; fan them out so the panel costs about
+    // one pass of wall time.
+    let (body, name, slot, main_label, main_value, level, equipped) =
+        std::thread::scope(|scope| -> Result<_, OcrError> {
+            let body: Vec<_> = (0..regions.body_rows).map(|i| scope.spawn(move || read(regions.body_row(i)))).collect();
+            let name = scope.spawn(move || read(regions.name));
+            let slot = scope.spawn(move || read(regions.slot));
+            let main_label = scope.spawn(move || read(regions.main_label));
+            let main_value = scope.spawn(move || read(regions.main_value));
+            let level = scope.spawn(move || read(regions.level));
+            let equipped = equipped_region.map(|r| scope.spawn(move || read(r)));
+            Ok((
+                body.into_iter().map(join_read).collect::<Result<Vec<_>, OcrError>>()?,
+                join_read(name)?,
+                join_read(slot)?,
+                join_read(main_label)?,
+                join_read(main_value)?,
+                join_read(level)?,
+                equipped.map(join_read).transpose()?.unwrap_or((String::new(), 1.0)),
+            ))
+        })?;
+    let (mut rows, mut row_confidence) = (Vec::with_capacity(body.len()), Vec::with_capacity(body.len()));
+    for (text, c) in body {
         rows.push(text);
         row_confidence.push(c);
     }
-    let (equipped, equipped_c) =
-        if has_equipped_strip(regions, panel) { read(regions.equipped)? } else { (String::new(), 1.0) };
-    let (name, name_c) = read(regions.name)?;
-    let (slot, slot_c) = read(regions.slot)?;
-    let (main_label, main_label_c) = read(regions.main_label)?;
-    let (main_value, main_value_c) = read(regions.main_value)?;
-    let (level, level_c) = read(regions.level)?;
+    let (name, name_c) = name;
+    let (slot, slot_c) = slot;
+    let (main_label, main_label_c) = main_label;
+    let (main_value, main_value_c) = main_value;
+    let (level, level_c) = level;
+    let (equipped, equipped_c) = equipped;
     Ok(PanelText {
         name,
         slot,

@@ -1,5 +1,12 @@
-//! Wires `capture → detect → read → parse → store` on a background thread
-//! and reports through [`Event`]s. The only entry point a UI needs.
+//! Wires `capture → detect → read → parse → store` and reports through
+//! [`Event`]s. The only entry point a UI needs.
+//!
+//! Two threads share the work. The capture thread runs only the cheap
+//! per-frame checks — panel change detection, character-screen settle and
+//! hold — and hands each panel or settled screen to a reader thread over a
+//! bounded queue. The reader owns the model, the store and the events, so
+//! scrolling is never blocked by recognition: panels queue up while one is
+//! being read and are processed in order.
 
 use crate::capture::{self, CaptureError, FrameSink};
 use crate::detect::Detector;
@@ -23,6 +30,13 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 /// Settled frames gathered before a character screen is read (600 ms at
 /// the sample rate): slow sparkles need that long to move off a pixel.
 const CHARACTER_HOLD_FRAMES: usize = 6;
+/// How often a character screen whose read was rejected is sent again —
+/// the content may have been caught mid-fade.
+const MAX_SCREEN_RETRIES: u8 = 3;
+/// Panels waiting to be read before the capture side blocks. Scrolling
+/// bursts this far ahead of the reader; results catch up in order.
+const QUEUE_DEPTH: usize = 16;
+
 /// What makes a character screen a new one: the open tab, the badge
 /// element and the header-name signature. Sparkles and the idle animation
 /// change none of these, so a screen is read once, and again only when one
@@ -126,7 +140,21 @@ pub enum PipelineError {
     ThreadStart,
 }
 
-type Sink = Box<dyn Fn(Event) + Send + Sync>;
+type Sink = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// Work the capture thread hands to the reader thread.
+enum Job {
+    /// A new, settled Bag panel (artifact or weapon).
+    Panel(RgbaImage),
+    /// A settled character screen: the sparkle-free composite and its key.
+    /// `retries` counts how often this same screen was sent before.
+    Screen { composite: RgbaImage, key: ScreenKey, retries: u8 },
+}
+
+/// The character screen the reader has read (or is about to). The capture
+/// side does not send a screen matching it again; the reader clears it to
+/// ask for the same screen once more after a retryable failure.
+type ReadGate = Arc<Mutex<Option<ScreenKey>>>;
 
 pub struct Handle {
     stop: Arc<AtomicBool>,
@@ -140,8 +168,8 @@ impl Handle {
         self.initial_count
     }
 
-    /// Signals the pipeline to stop and waits for it (at most one poll
-    /// interval plus whatever recognition is in flight).
+    /// Signals the pipeline to stop and waits for it: capture ends within
+    /// a poll interval, then queued reads finish (nothing seen is lost).
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
@@ -170,8 +198,9 @@ pub fn start(
     let thread = std::thread::Builder::new()
         .name("ocr-pipeline".into())
         .spawn(move || {
-            // Engine objects are created on the thread that uses them.
-            let init = || -> Result<Session, PipelineError> {
+            // Engine objects are created on the thread tree that uses them.
+            let sink: Sink = Arc::new(sink);
+            let init = || -> Result<(Front, Reader, mpsc::Receiver<Job>), PipelineError> {
                 let store = Store::load(cfg.input.as_deref().unwrap_or(&cfg.output))?;
                 log::info!("store has {} artifacts", store.len());
                 let recognizer = ocr::build_recognizer(profile)?;
@@ -179,29 +208,39 @@ pub fn start(
                 if let Some(dir) = &cfg.samples_dir {
                     log::info!("recording panels to {} (continuing after #{sample_count})", dir.display());
                 }
-                Ok(Session {
+                let (jobs_tx, jobs_rx) = mpsc::sync_channel::<Job>(QUEUE_DEPTH);
+                let read_gate: ReadGate = Arc::new(Mutex::new(None));
+                let front = Front {
+                    profile,
+                    detector: Detector::for_panels(profile),
+                    screen_hold: None,
+                    last_enqueued: None,
+                    retries: 0,
+                    read_gate: Arc::clone(&read_gate),
+                    jobs: jobs_tx,
+                    sink: Arc::clone(&sink),
+                    state: State::Searching,
+                };
+                let reader = Reader {
                     profile,
                     cfg,
                     store,
                     recognizer,
-                    detector: Detector::for_panels(profile),
                     drafts: HashMap::new(),
-                    last_screen: None,
-                    retries: 0,
-                    screen_hold: None,
                     current: None,
                     pending: Vec::new(),
                     session_count: 0,
                     weapon_session_count: 0,
                     sample_count,
-                    state: State::Searching,
-                    sink: Box::new(sink),
-                })
+                    read_gate,
+                    sink,
+                };
+                Ok((front, reader, jobs_rx))
             };
             match init() {
-                Ok(session) => {
-                    let _ = ready_tx.send(Ok(session.store.len()));
-                    run(session, thread_stop);
+                Ok((front, reader, jobs_rx)) => {
+                    let _ = ready_tx.send(Ok(reader.store.len()));
+                    run(front, reader, jobs_rx, thread_stop);
                 }
                 Err(e) => {
                     let _ = ready_tx.send(Err(e));
@@ -213,54 +252,26 @@ pub fn start(
     Ok(Handle { stop, thread: Some(thread), initial_count })
 }
 
-struct Session {
+/// The capture side: cheap per-frame checks only, so frames keep flowing
+/// while the reader works.
+struct Front {
     profile: &'static GameProfile,
-    cfg: Config,
-    store: Store,
-    recognizer: Box<dyn TextRecognizer + Send>,
     detector: Detector,
-    /// Character tabs seen so far, by character key.
-    drafts: HashMap<String, CharacterDraft>,
-    /// The character screen read last; the same one is not read again.
-    last_screen: Option<ScreenKey>,
-    /// How often the current screen was read and rejected: the content may
-    /// have been caught mid-fade, so it is read again a few times.
-    retries: u8,
     /// Settled frames of the character screen being held before it is
-    /// read. Sparkles drift between frames while text stays put, so the
+    /// sent. Sparkles drift between frames while text stays put, so the
     /// per-pixel minimum over [`CHARACTER_HOLD_FRAMES`] of them wipes them
     /// before reading.
     screen_hold: Option<(ScreenKey, Vec<RgbaImage>)>,
-    /// The character whose Attributes tab was read last, with the header
-    /// name profile seen then: Constellation and Talents readings attach
-    /// to it while the header still looks the same.
-    current: Option<(Identity, Vec<i64>)>,
-    /// Constellation/Talents readings seen before an Attributes read for
-    /// their header, attached when it arrives.
-    pending: Vec<(Tab, TabData, Vec<i64>)>,
-    session_count: usize,
-    weapon_session_count: usize,
-    sample_count: usize,
-    state: State,
+    /// The screen sent last, to count retries when it is sent again.
+    last_enqueued: Option<ScreenKey>,
+    retries: u8,
+    read_gate: ReadGate,
+    jobs: mpsc::SyncSender<Job>,
     sink: Sink,
+    state: State,
 }
 
-#[derive(Debug, Default, Clone)]
-struct CharacterDraft {
-    display: String,
-    level: Option<(u8, u8)>,
-    constellation: Option<u8>,
-    talents: Option<Talent>,
-}
-
-impl CharacterDraft {
-    fn complete(&self, key: &str) -> Option<Character> {
-        let (level, ascension) = self.level?;
-        Some(Character { key: key.to_string(), level, constellation: self.constellation?, ascension, talent: self.talents? })
-    }
-}
-
-impl Session {
+impl Front {
     fn set_state(&mut self, state: State, detail: impl Into<String>) {
         let detail = detail.into();
         if self.state != state {
@@ -280,26 +291,141 @@ impl Session {
             log::error!("capture delivered the wrong number of crops");
             return;
         };
-        self.on_panel(panel);
+        if let Some(panel) = self.detector.observe(&panel) {
+            self.send(Job::Panel(panel));
+        }
         let composite = self.profile.character.stack(&icon, &tabs, &column);
         let header_print = self.profile.character.header_name_print(&header_name);
         self.on_character_screen(composite, header_print);
     }
 
-    fn on_panel(&mut self, sample: RgbaImage) {
-        let Some(panel) = self.detector.observe(&sample) else {
+    fn on_character_screen(&mut self, sample: RgbaImage, header_print: Vec<i64>) {
+        let screen = &self.profile.character;
+        let Some(tab) = screen.active_tab(&sample) else {
+            self.flush_hold();
             return;
         };
-        self.record_sample(&panel);
+        if !screen.settled(tab, &sample) {
+            // Still animating in; whatever was held belongs to the screen
+            // before the switch.
+            self.flush_hold();
+            return;
+        }
+        let key = ScreenKey { tab, element: screen.element(&sample), header: header_print };
+        if self.screen_hold.is_none() && lock_gate(&self.read_gate).as_ref().is_some_and(|last| last.same(&key)) {
+            return; // the screen read (or queued) last, still on screen
+        }
+        match &mut self.screen_hold {
+            Some((held, frames)) if held.same(&key) => {
+                frames.push(sample);
+                if frames.len() >= CHARACTER_HOLD_FRAMES {
+                    self.flush_hold();
+                }
+            }
+            _ => {
+                self.flush_hold();
+                self.screen_hold = Some((key, vec![sample]));
+            }
+        }
+    }
+
+    /// Sends whatever screen is being held, if any.
+    fn flush_hold(&mut self) {
+        let Some((key, frames)) = self.screen_hold.take() else {
+            return;
+        };
+        // Every held frame was settled and of this screen, so the per-pixel
+        // minimum only removes what moved: the sparkles.
+        let Some(composite) = darkest_of(frames.iter()) else {
+            return;
+        };
+        self.retries = match &self.last_enqueued {
+            Some(last) if last.same(&key) => self.retries + 1,
+            _ => 0,
+        };
+        self.last_enqueued = Some(key.clone());
+        *lock_gate(&self.read_gate) = Some(key.clone());
+        let retries = self.retries;
+        self.send(Job::Screen { composite, key, retries });
+    }
+
+    /// Blocks when [`QUEUE_DEPTH`] reads are already waiting — backpressure
+    /// instead of unbounded memory.
+    fn send(&mut self, job: Job) {
+        if self.jobs.send(job).is_err() {
+            // The reader is gone (it panicked); captured panels have
+            // nowhere to go.
+            log::error!("reader thread is gone; dropping captured panel");
+        }
+    }
+
+    /// After a capture restart nothing on screen counts as already seen.
+    fn reset(&mut self) {
+        self.detector.reset();
+        self.screen_hold = None;
+        self.last_enqueued = None;
+        self.retries = 0;
+        *lock_gate(&self.read_gate) = None;
+    }
+}
+
+#[derive(Debug, Default, Clone)]
+struct CharacterDraft {
+    display: String,
+    level: Option<(u8, u8)>,
+    constellation: Option<u8>,
+    talents: Option<Talent>,
+}
+
+impl CharacterDraft {
+    fn complete(&self, key: &str) -> Option<Character> {
+        let (level, ascension) = self.level?;
+        Some(Character { key: key.to_string(), level, constellation: self.constellation?, ascension, talent: self.talents? })
+    }
+}
+
+/// The reader side: owns the model, the store and the events, and works
+/// through the queue in order.
+struct Reader {
+    profile: &'static GameProfile,
+    cfg: Config,
+    store: Store,
+    recognizer: Box<dyn TextRecognizer + Send + Sync>,
+    /// Character tabs seen so far, by character key.
+    drafts: HashMap<String, CharacterDraft>,
+    /// The character whose Attributes tab was read last, with the header
+    /// name profile seen then: Constellation and Talents readings attach
+    /// to it while the header still looks the same.
+    current: Option<(Identity, Vec<i64>)>,
+    /// Constellation/Talents readings seen before an Attributes read for
+    /// their header, attached when it arrives.
+    pending: Vec<(Tab, TabData, Vec<i64>)>,
+    session_count: usize,
+    weapon_session_count: usize,
+    sample_count: usize,
+    read_gate: ReadGate,
+    sink: Sink,
+}
+
+impl Reader {
+    fn process(&mut self, job: Job) {
+        match job {
+            Job::Panel(panel) => self.on_panel(&panel),
+            Job::Screen { composite, key, retries } => self.on_screen(composite, key, retries),
+        }
+    }
+
+    fn on_panel(&mut self, panel: &RgbaImage) {
+        self.record_sample(panel);
         let started = Instant::now();
-        let text = match ocr::read_panel(self.recognizer.as_ref(), self.profile, &panel) {
+        let text = match ocr::read_panel(self.recognizer.as_ref(), self.profile, panel) {
             Ok(text) => text,
-            Err(e) => return self.reject(format!("ocr: {e}"), &panel),
+            Err(e) => return self.reject(format!("ocr: {e}"), panel),
         };
         log::debug!("panel text: {text:?}");
         match (self.profile.kind_of)(&text.slot) {
-            Some(Kind::Artifact) => self.on_artifact(text, &panel, started),
-            Some(Kind::Weapon) => self.on_weapon(&panel, started),
+            Some(Kind::Artifact) => self.on_artifact(text, panel, started),
+            Some(Kind::Weapon) => self.on_weapon(panel, started),
             // Gadgets and other cards share the panel layout; clicking them
             // is normal, not a failure.
             None | Some(Kind::Character) => log::debug!("skipped: not an item panel (second line reads {:?})", text.slot),
@@ -386,54 +512,9 @@ impl Session {
         }
     }
 
-    fn on_character_screen(&mut self, sample: RgbaImage, header_print: Vec<i64>) {
-        let screen = &self.profile.character;
-        let Some(tab) = screen.active_tab(&sample) else {
-            self.flush_hold();
-            return;
-        };
-        if !screen.settled(tab, &sample) {
-            // Still animating in; whatever was held belongs to the screen
-            // before the switch.
-            self.flush_hold();
-            return;
-        }
-        let key = ScreenKey { tab, element: screen.element(&sample), header: header_print };
-        if self.screen_hold.is_none() && self.last_screen.as_ref().is_some_and(|last| last.same(&key)) {
-            return; // the screen read last, still on screen
-        }
-        match &mut self.screen_hold {
-            Some((held, frames)) if held.same(&key) => {
-                frames.push(sample);
-                if frames.len() >= CHARACTER_HOLD_FRAMES {
-                    self.flush_hold();
-                }
-            }
-            _ => {
-                self.flush_hold();
-                self.screen_hold = Some((key, vec![sample]));
-            }
-        }
-    }
-
-    /// Reads whatever screen is being held, if any.
-    fn flush_hold(&mut self) {
-        if let Some((key, frames)) = self.screen_hold.take() {
-            self.read_character_frames(frames, key);
-        }
-    }
-
-    fn read_character_frames(&mut self, frames: Vec<RgbaImage>, key: ScreenKey) {
-        // Every held frame was settled and of this screen, so the per-pixel
-        // minimum only removes what moved: the sparkles.
-        let Some(composite) = darkest_of(frames.iter()) else {
-            return;
-        };
+    fn on_screen(&mut self, composite: RgbaImage, key: ScreenKey, retries: u8) {
         let tab = key.tab;
         let header_print = key.header.clone();
-        let same_as_last = self.last_screen.as_ref().is_some_and(|last| last.same(&key));
-        self.retries = if same_as_last { self.retries + 1 } else { 0 };
-        self.last_screen = Some(key);
         let started = Instant::now();
         let text = match ocr::read_character_screen(self.recognizer.as_ref(), self.profile, tab, &composite) {
             Ok(text) => text,
@@ -449,11 +530,14 @@ impl Session {
             }
             Err(e) => {
                 // Read too early (text still fading in) or genuinely
-                // unreadable: try again a couple of times before giving up
-                // on this screen until it changes.
-                if self.retries < 3 {
+                // unreadable: ask for the same screen again a couple of
+                // times before giving up on it until it changes.
+                if retries < MAX_SCREEN_RETRIES {
                     log::info!("character {tab:?}: {e}; will read again");
-                    self.last_screen = None;
+                    let mut gate = lock_gate(&self.read_gate);
+                    if gate.as_ref().is_some_and(|g| g.same(&key)) {
+                        *gate = None;
+                    }
                     return;
                 }
                 return self.reject(format!("{e} — text: {text:?}"), &composite);
@@ -598,44 +682,57 @@ fn save_reject(dir: &Path, panel: &RgbaImage) -> Option<PathBuf> {
     Some(path)
 }
 
-fn lock(s: &Mutex<Session>) -> MutexGuard<'_, Session> {
+fn lock(s: &Mutex<Front>) -> MutexGuard<'_, Front> {
     s.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn run(session: Session, stop: Arc<AtomicBool>) {
-    let profile = session.profile;
-    let session = Arc::new(Mutex::new(session));
+fn lock_gate(gate: &Mutex<Option<ScreenKey>>) -> MutexGuard<'_, Option<ScreenKey>> {
+    gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn run(front: Front, mut reader: Reader, jobs: mpsc::Receiver<Job>, stop: Arc<AtomicBool>) {
+    let profile = front.profile;
+    let front = Arc::new(Mutex::new(front));
+    let reader_thread = std::thread::Builder::new()
+        .name("ocr-reader".into())
+        .spawn(move || {
+            // Ends when every sender is gone: the queue drains first, so
+            // nothing already captured is lost on stop.
+            for job in jobs {
+                reader.process(job);
+            }
+        })
+        .expect("reader thread failed to start");
 
     let c = &profile.character;
     let rects = vec![profile.panel, c.icon, c.tabs_strip, c.column, c.header_name];
     while !stop.load(Ordering::Relaxed) {
         let on_frame: FrameSink = {
-            let session = Arc::clone(&session);
-            Box::new(move |crops| lock(&session).on_frame(crops))
+            let front = Arc::clone(&front);
+            Box::new(move |crops| lock(&front).on_frame(crops))
         };
         match capture::run_capture(profile, Arc::clone(&stop), SAMPLE_INTERVAL, rects.clone(), on_frame) {
             Ok(()) => {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                let mut s = lock(&session);
-                s.detector.reset();
-                s.last_screen = None;
-                s.retries = 0;
-                s.screen_hold = None;
-                s.set_state(State::Searching, "Game window closed — waiting for it to come back");
+                let mut f = lock(&front);
+                f.reset();
+                f.set_state(State::Searching, "Game window closed — waiting for it to come back");
             }
             Err(CaptureError::WindowNotFound(_)) => {
-                lock(&session).set_state(State::Searching, format!("Game not found — is {} running?", profile.name));
+                lock(&front).set_state(State::Searching, format!("Game not found — is {} running?", profile.name));
             }
             Err(e) => {
                 log::error!("{e}");
-                lock(&session).set_state(State::Searching, e.to_string());
+                lock(&front).set_state(State::Searching, e.to_string());
             }
         }
         sleep_unless_stopped(&stop, RETRY_DELAY);
     }
-    lock(&session).set_state(State::Stopped, "Stopped");
+    lock(&front).set_state(State::Stopped, "Stopped");
+    drop(front); // closes the queue; the reader drains it and exits
+    let _ = reader_thread.join();
 }
 
 /// Per-pixel minimum over same-sized frames: bright particles that move
