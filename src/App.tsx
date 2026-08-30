@@ -54,7 +54,7 @@ function store(key: string, value: string) {
   }
 }
 
-const button = "rounded border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800 disabled:opacity-40";
+import { btn, button } from "./lib/ui";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("scan");
@@ -219,11 +219,11 @@ export default function App() {
               Browse…
             </button>
             {running ? (
-              <button onClick={() => void stop()} className={`${button} border-red-900 text-red-300`}>
+              <button onClick={() => void stop()} className={btn("stop")}>
                 Stop
               </button>
             ) : (
-              <button onClick={() => void start()} disabled={!outputPath} className={`${button} border-emerald-900 text-emerald-300`}>
+              <button onClick={() => void start()} disabled={!outputPath} className={`${btn("go")} shadow-glow-go`}>
                 Start
               </button>
             )}

@@ -191,7 +191,7 @@ export function Collection({ outputPath }: { outputPath: string }) {
             </p>
           ) : (
             <table className="w-full border-separate border-spacing-0 text-sm">
-              <thead className="sticky top-0 bg-[#0f1115]">
+              <thead className="sticky top-0 bg-surface-0">
                 <tr>
                   <th className={th}>Weapon</th>
                   <th className={th}>Level</th>
@@ -255,7 +255,7 @@ export function Collection({ outputPath }: { outputPath: string }) {
               </p>
             ) : (
               <table className="w-full border-separate border-spacing-0 text-sm">
-                <thead className="sticky top-0 bg-[#0f1115]">
+                <thead className="sticky top-0 bg-surface-0">
                   <tr>
                     <th className={th}>Set</th>
                     <th className={th}>Slot</th>

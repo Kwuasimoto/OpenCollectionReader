@@ -1,4 +1,90 @@
 @import "tailwindcss";
 
+/* Bundled locally (public/fonts, OFL) so the desktop app is offline-complete. */
+@font-face { font-family: "Chakra Petch"; src: url("/fonts/chakra-petch-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Chakra Petch"; src: url("/fonts/chakra-petch-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Chakra Petch"; src: url("/fonts/chakra-petch-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/ibm-plex-mono-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/ibm-plex-mono-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+
+/* Scanner/HUD design tokens (variant D · HYBRID from the mockups):
+   SWEEP's violet/cyan on layered cool surfaces, RETICLE's squared
+   geometry, Chakra Petch for display, IBM Plex Mono for data. */
+@theme {
+  /* surfaces — layered, cool-tinted, never flat black */
+  --color-surface-0: #0a0e16; /* window base */
+  --color-surface-1: #101725; /* panels, cards */
+  --color-surface-2: #182134; /* raised controls, hover */
+  --color-line: #2b3052; /* hairline borders (violet-cast) */
+  --color-line-bright: #45509a; /* active/focused borders */
+  /* ink */
+  --color-ink: #e8edf6;
+  --color-ink-dim: #93a0b8;
+  --color-ink-faint: #5c6880;
+  /* accent pair */
+  --color-accent: #a78bfa;
+  --color-accent-2: #22d3ee;
+  /* semantics — go/warn/stop replace emerald/amber/red */
+  --color-go: #53e88b;
+  --color-warn: #ffb454;
+  --color-stop: #ff5d5d;
+  /* artifact rarity */
+  --color-rarity-5: #ffb13f;
+  --color-rarity-4: #c084fc;
+  --color-rarity-3: #60a5fa;
+  /* type roles: display for brand/labels/numerals, mono for data.
+     Overriding --font-mono upgrades every existing font-mono call site. */
+  --font-display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, "Cascadia Mono", monospace;
+  /* glow convention */
+  --shadow-glow: 0 0 14px color-mix(in oklab, var(--color-accent) 30%, transparent);
+  --shadow-glow-go: 0 0 14px color-mix(in oklab, var(--color-go) 22%, transparent);
+  /* motion (call sites gate with motion-safe:) */
+  --animate-lock: lock 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-sweep: sweep 700ms ease-out both;
+  --animate-pulse-dot: pulse-dot 2.2s ease-in-out infinite;
+  /* bridge: retint the stock neutral ramp to the cool family so every
+     existing neutral-* call site shifts before its tab's own pass. */
+  --color-neutral-200: #d7dee9;
+  --color-neutral-300: #b6c0d0;
+  --color-neutral-400: #93a0b8;
+  --color-neutral-500: #5c6880;
+  --color-neutral-600: #46516a;
+  --color-neutral-700: #2c3750;
+  --color-neutral-800: #1c2438;
+  --color-neutral-900: #121a2a;
+}
+
+@keyframes lock {
+  from { opacity: 0; transform: scale(1.035); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes sweep {
+  from { opacity: 1; transform: translateX(-120%); }
+  to { opacity: 1; transform: translateX(320%); }
+}
+@keyframes pulse-dot {
+  50% { opacity: 0.45; }
+}
+
+:root { color-scheme: dark; } /* dark native select popups, scrollbars, checkboxes */
+
 html, body, #root { height: 100%; }
-body { margin: 0; background: #0f1115; color: #e6e6e6; }
+body { margin: 0; background: var(--color-surface-0); color: var(--color-ink); }
+
+input, select { accent-color: var(--color-accent); }
+/* Native selects: themed closed state only — the open popup stays the
+   OS's (dark via color-scheme). Behavior untouched. */
+select {
+  appearance: none;
+  padding-right: 1.6rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2393a0b8' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.45rem center;
+  background-size: 12px;
+}
+
+/* HYBRID is squared: legacy rounded-* utilities flatten until each tab's
+   own pass removes them (unlayered, so it outranks the utilities layer). */
+.rounded, .rounded-sm, .rounded-lg, .rounded-full { border-radius: 0; }

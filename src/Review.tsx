@@ -302,9 +302,7 @@ function validateWeapon(f: WeaponForm): string | null {
   return null;
 }
 
-const field = "rounded border border-neutral-700 bg-black/40 px-2 py-1 text-sm";
-const button = "rounded border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800 disabled:opacity-40";
-const labelCls = "text-xs text-neutral-400";
+import { btn, button, field, labelCls } from "./lib/ui";
 
 export function Review() {
   const [vocab, setVocab] = useState<Vocab | null>(null);
@@ -806,16 +804,16 @@ export function Review() {
       </div>
 
       <div className="flex gap-2">
-        <button onClick={() => void save(false)} disabled={busy || !draft} className={`${button} border-emerald-900 text-emerald-300`}>
+        <button onClick={() => void save(false)} disabled={busy || !draft} className={btn("go")}>
           Save & next
         </button>
-        <button onClick={() => void save(true)} disabled={busy || !draft} className={`${button} border-amber-900 text-amber-300`}>
+        <button onClick={() => void save(true)} disabled={busy || !draft} className={btn("warn")}>
           Not an item
         </button>
         <button
           onClick={() => void remove()}
           disabled={busy || !current}
-          className={`${button} ml-auto border-red-900 text-red-300`}
+          className={`${btn("stop")} ml-auto`}
           title="Remove this sample and its label from the samples folder"
         >
           Delete sample
