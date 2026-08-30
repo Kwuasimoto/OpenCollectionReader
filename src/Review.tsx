@@ -427,7 +427,7 @@ export function Review() {
 
   if (list.length === 0) {
     return (
-      <div className="rounded border border-dashed border-neutral-800 p-4 text-sm text-neutral-500">
+      <div className="rounded border border-dashed border-line p-4 text-sm text-ink-faint">
         No recorded panels yet. On the Scan tab, tick "Record panels for training", press Start and click through your
         artifacts, weapons or character tabs.
       </div>
@@ -470,12 +470,12 @@ export function Review() {
         </button>
         <span>
           {index + 1} / {list.length}
-          <span className="ml-2 text-neutral-500">({labeledCount} labeled)</span>
+          <span className="ml-2 text-ink-faint">({labeledCount} labeled)</span>
         </span>
         <button onClick={() => goto(index + 1)} disabled={index >= list.length - 1 || busy} className={button}>
           Next ▶
         </button>
-        <label className="ml-auto flex items-center gap-1 text-xs text-neutral-500">
+        <label className="ml-auto flex items-center gap-1 text-xs text-ink-faint">
           go to #
           <input
             className={`${field} w-16 font-mono`}
@@ -487,17 +487,17 @@ export function Review() {
             }}
           />
         </label>
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-ink-faint">
           {current?.labeled ? (current.negative ? "labeled: not an item" : "labeled") : "unlabeled"}
         </span>
       </div>
 
       <div className="flex min-h-0 flex-1 gap-4">
-        <div className="flex min-h-0 w-[300px] shrink-0 items-start justify-center rounded border border-neutral-800 bg-black/40 p-2">
+        <div className="flex min-h-0 w-[300px] shrink-0 items-start justify-center rounded border border-line bg-surface-1 p-2">
           {draft ? (
             <img src={draft.image} alt={draft.id} className="max-h-full w-auto object-contain" />
           ) : (
-            <span className="p-4 text-neutral-500">{busy ? "Reading with the model…" : ""}</span>
+            <span className="p-4 text-ink-faint">{busy ? "Reading with the model…" : ""}</span>
           )}
         </div>
 
@@ -505,22 +505,22 @@ export function Review() {
           <div className="flex items-center gap-3">
             <span className={labelCls}>Kind</span>
             {(["artifact", "weapon", "character"] as Kind[]).map((k) => (
-              <label key={k} className="flex items-center gap-1 text-sm text-neutral-300">
+              <label key={k} className="flex items-center gap-1 text-sm text-ink-dim">
                 <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
                 {k}
               </label>
             ))}
-            <span className="text-xs text-neutral-500">
+            <span className="text-xs text-ink-faint">
               {draft ? (draft.kind ? `detected: ${draft.kind}${draft.tab ? ` · ${draft.tab}` : draft.kind === "character" ? " · no tab glow" : ""}` : "detected: unknown") : ""}
             </span>
           </div>
 
           {draft?.error && (
-            <div className="rounded border border-amber-900 bg-amber-950/30 px-2 py-1 text-xs text-amber-300">
+            <div className="rounded border border-warn/40 bg-amber-950/30 px-2 py-1 text-xs text-warn">
               Model draft could not be parsed: {draft.error}
             </div>
           )}
-          {error && <div className="text-xs text-red-400">{error}</div>}
+          {error && <div className="text-xs text-stop">{error}</div>}
 
           {kind === "character" ? (
             <>
@@ -603,7 +603,7 @@ export function Review() {
               {characterForm.tab === "talents" &&
                 (["Normal Attack", "Elemental Skill", "Elemental Burst"] as const).map((name, i) => (
                   <div key={name} className="flex items-center gap-2">
-                    <span className="w-36 text-xs text-neutral-400">{name}</span>
+                    <span className="w-36 text-xs text-ink-dim">{name}</span>
                     <input
                       value={characterForm.talentsShown[i]}
                       onChange={(e) => {
@@ -614,7 +614,7 @@ export function Review() {
                       className={`${field} w-20 font-mono`}
                       placeholder="Lv."
                     />
-                    <label className="flex items-center gap-1 text-xs text-neutral-400">
+                    <label className="flex items-center gap-1 text-xs text-ink-dim">
                       <input
                         type="checkbox"
                         checked={characterForm.boosted[i]}
@@ -693,7 +693,7 @@ export function Review() {
                     {characterOptions}
                   </select>
                 </label>
-                <label className="flex items-end gap-2 pb-1 text-sm text-neutral-300">
+                <label className="flex items-end gap-2 pb-1 text-sm text-ink-dim">
                   <input type="checkbox" checked={artifactForm.lock} onChange={(e) => setArtifactForm({ ...artifactForm, lock: e.target.checked })} />
                   Locked
                 </label>
@@ -712,7 +712,7 @@ export function Review() {
                     ))}
                   </select>
                   <input value={s.value} onChange={(e) => setSub(i, { value: e.target.value })} className={`${field} w-24 font-mono`} placeholder="value" />
-                  <label className="flex items-center gap-1 text-xs text-neutral-400">
+                  <label className="flex items-center gap-1 text-xs text-ink-dim">
                     <input type="checkbox" checked={s.unactivated} onChange={(e) => setSub(i, { unactivated: e.target.checked })} />
                     unactivated
                   </label>
@@ -786,7 +786,7 @@ export function Review() {
                   Secondary stat value (as shown)
                   <input value={weaponForm.secondaryValue} onChange={(e) => setWeaponForm({ ...weaponForm, secondaryValue: e.target.value })} className={`${field} mt-1 w-full font-mono`} />
                 </label>
-                <label className="flex items-end gap-2 pb-1 text-sm text-neutral-300">
+                <label className="flex items-end gap-2 pb-1 text-sm text-ink-dim">
                   <input type="checkbox" checked={weaponForm.lock} onChange={(e) => setWeaponForm({ ...weaponForm, lock: e.target.checked })} />
                   Locked
                 </label>
@@ -795,7 +795,7 @@ export function Review() {
           )}
 
           {draft && (
-            <details className="text-xs text-neutral-500">
+            <details className="text-xs text-ink-faint">
               <summary className="cursor-pointer">What the model read</summary>
               <pre className="mt-1 whitespace-pre-wrap font-mono">{modelRead.filter((l) => l && l.trim()).join("\n")}</pre>
             </details>

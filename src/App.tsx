@@ -211,7 +211,7 @@ export default function App() {
               onChange={(e) => setOutputPath(e.target.value)}
               disabled={running}
               spellCheck={false}
-              className="min-w-0 flex-1 rounded border border-neutral-800 bg-black/40 px-2 py-1 font-mono text-xs disabled:opacity-60"
+              className="min-w-0 flex-1 rounded border border-line bg-surface-1 px-2 py-1 font-mono text-xs disabled:opacity-60"
               placeholder="Output GOOD file"
             />
             <button onClick={() => void choosePath()} disabled={running} className={button}>
@@ -301,7 +301,7 @@ export default function App() {
             <button onClick={() => logFile && void revealItemInDir(logFile)} className={button}>
               Log folder
             </button>
-            <span className="truncate text-[11px] text-neutral-600" title={logFile}>
+            <span className="truncate text-[11px] text-ink-faint" title={logFile}>
               {logFile}
             </span>
           </section>

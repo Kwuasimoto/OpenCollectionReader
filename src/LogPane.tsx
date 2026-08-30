@@ -5,10 +5,10 @@ const POLL_MS = 1000;
 const LINES = 200;
 
 function lineClass(line: string): string {
-  if (line.includes("[ERROR]")) return "text-red-400";
-  if (line.includes("[WARN]")) return "text-amber-300";
-  if (line.includes("[DEBUG]")) return "text-neutral-500";
-  return "text-neutral-300";
+  if (line.includes("[ERROR]")) return "text-stop";
+  if (line.includes("[WARN]")) return "text-warn";
+  if (line.includes("[DEBUG]")) return "text-ink-faint";
+  return "text-ink-dim";
 }
 
 export function LogPane() {
@@ -49,10 +49,10 @@ export function LogPane() {
   };
 
   return (
-    <div className="flex h-full flex-col rounded border border-neutral-800 bg-black/40">
-      <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-1.5 text-xs uppercase tracking-wide text-neutral-500">
+    <div className="flex h-full flex-col border border-line bg-surface-1">
+      <div className="flex items-center justify-between border-b border-line px-3 py-1.5 font-display text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
         <span>Log · last {LINES} lines</span>
-        {error && <span className="text-red-400 normal-case">{error}</span>}
+        {error && <span className="text-stop normal-case">{error}</span>}
       </div>
       <div
         ref={scrollRef}
@@ -60,7 +60,7 @@ export function LogPane() {
         className="flex-1 overflow-auto px-3 py-2 font-mono text-xs leading-5 whitespace-pre"
       >
         {lines.length === 0 ? (
-          <span className="text-neutral-600">No log lines yet.</span>
+          <span className="text-ink-faint">No log lines yet.</span>
         ) : (
           lines.map((line, i) => (
             <div key={i} className={lineClass(line)}>
