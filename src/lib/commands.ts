@@ -121,6 +121,14 @@ export type Vocab = {
   weaponTypes: [string, string][];
   elements: string[];
 };
+// Collection tab
+export type Collection = {
+  artifacts: import("./events").Artifact[];
+  weapons: Weapon[];
+  characters: Character[];
+};
+export const collectionLoad = (path: string) => call<Collection>("collection_load", { path });
+
 export const samplesList = () => call<SampleSummary[]>("samples_list");
 export const sampleDraft = (id: string) => call<SampleDraft>("sample_draft", { id });
 export const sampleLabelSave = (label: Label) => call<number>("sample_label_save", { label });

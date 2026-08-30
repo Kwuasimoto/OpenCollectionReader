@@ -1,3 +1,4 @@
+mod collection;
 mod logs;
 mod pipeline;
 mod review;
@@ -44,6 +45,7 @@ pub fn run() {
             review::sample_label_save,
             review::sample_delete,
             review::review_vocab,
+            collection::collection_load,
         ])
         .setup(|_app| {
             log::info!("OpenCollectionReader started");

@@ -7,6 +7,7 @@ import { WeaponCard } from "./WeaponCard";
 import { CharacterCard } from "./CharacterCard";
 import { LogPane } from "./LogPane";
 import { Review } from "./Review";
+import { Collection } from "./Collection";
 import {
   defaultOutputPath,
   logPath,
@@ -23,7 +24,7 @@ import type { Character, Weapon } from "./lib/commands";
 const OUTPUT_KEY = "outputPath";
 const RECORD_KEY = "recordSamples";
 
-type Tab = "scan" | "review" | "log";
+type Tab = "scan" | "collection" | "review" | "log";
 type Status = { state: PipelineState; detail: string };
 type Last =
   | { kind: "artifact"; name: string; artifact: Artifact; note?: string }
@@ -194,6 +195,7 @@ export default function App() {
         </div>
         <nav className="flex gap-1 rounded border border-neutral-800 p-1">
           {tabButton("scan", "Scan")}
+          {tabButton("collection", "Collection")}
           {tabButton("review", "Review")}
           {tabButton("log", "Log")}
         </nav>
@@ -289,6 +291,8 @@ export default function App() {
           </section>
         </>
       )}
+
+      {tab === "collection" && <Collection outputPath={outputPath} />}
 
       {tab === "review" && <Review />}
 
