@@ -1,7 +1,7 @@
 //! Decide when a *new* item panel is on screen, so recognition runs once per
 //! item the player clicks instead of once per frame.
 
-use crate::profile::{GameProfile, Regions};
+use crate::profile::GameProfile;
 use image::RgbaImage;
 
 /// Consecutive identical samples before a panel counts as settled. At 10
@@ -42,7 +42,7 @@ impl Detector {
 
     /// Bag item panels (artifacts, weapons): static, so exact pixels.
     pub fn for_panels(profile: &'static GameProfile) -> Self {
-        Self::new(move |img| looks_like_item(&profile.regions, img), |img| vec![hash_panel(img) as i64], 0)
+        Self::new(move |img| (profile.is_item)(&profile.regions, img), |img| vec![hash_panel(img) as i64], 0)
     }
 
 
@@ -99,51 +99,6 @@ pub fn hash_panel(panel: &RgbaImage) -> u64 {
     hash
 }
 
-/// An item panel of any rarity shows at least one yellow star on the star
-/// row and a cream body. The blurred inventory behind an empty panel slot
-/// has neither; the header tint is deliberately not consulted so 1★–5★
-/// artifacts and weapons all pass.
-pub fn looks_like_item(regions: &Regions, panel: &RgbaImage) -> bool {
-    let (x, y) = regions.body_anchor;
-    let body_ok = x < panel.width() && y < panel.height() && {
-        let [r, g, b, _] = panel.get_pixel(x, y).0;
-        is_cream(r, g, b)
-    };
-    body_ok && count_stars(regions, panel) >= 1
-}
-
-/// Number of yellow star blobs along the star row (runs of ≥6 yellow
-/// pixels); rarity for artifacts and weapons alike.
-pub fn count_stars(regions: &Regions, panel: &RgbaImage) -> u8 {
-    let y = regions.star_row_y;
-    let (x0, x1) = regions.star_x_range;
-    if y >= panel.height() {
-        return 0;
-    }
-    let mut stars = 0u8;
-    let mut run = 0u32;
-    for x in x0..x1.min(panel.width()) {
-        let [r, g, b, _] = panel.get_pixel(x, y).0;
-        let yellow = r >= 200 && g >= 150 && b <= 120;
-        if yellow {
-            run += 1;
-        } else {
-            if run >= 6 {
-                stars += 1;
-            }
-            run = 0;
-        }
-    }
-    if run >= 6 {
-        stars += 1;
-    }
-    stars
-}
-
-/// The body background, `(236,229,216)` on the fixture.
-fn is_cream(r: u8, g: u8, b: u8) -> bool {
-    r >= 215 && g >= 205 && b >= 190 && r >= g && g >= b
-}
 
 #[cfg(test)]
 mod tests {
@@ -164,14 +119,6 @@ mod tests {
             }
         }
         img
-    }
-
-    #[test]
-    fn fixture_looks_like_item() {
-        assert!(looks_like_item(&GENSHIN.regions, &fixture()));
-        assert_eq!(count_stars(&GENSHIN.regions, &fixture()), 5);
-        assert!(!looks_like_item(&GENSHIN.regions, &RgbaImage::from_pixel(503, 849, Rgba([255, 255, 255, 255]))));
-        assert!(is_cream(236, 229, 216));
     }
 
     #[test]

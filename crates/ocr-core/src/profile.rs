@@ -139,6 +139,9 @@ pub struct CharacterScreen {
     pub talents: [Region; 3],
     /// Column window searched for the white `Lv. N` lines.
     pub talent_search: Rect,
+    /// Whether OCR'd text reads like this game's talent-level line
+    /// (`Lv. N` for Genshin) — label knowledge stays out of the engine.
+    pub is_level_line: fn(&str) -> bool,
 }
 
 impl CharacterScreen {
@@ -452,6 +455,9 @@ pub struct GameProfile {
     /// The item detail panel in screen coordinates.
     pub panel: Rect,
     pub regions: Regions,
+    /// Whether a Bag sample shows an item detail panel at all (this game's
+    /// star row and body colours) — colour knowledge stays out of the engine.
+    pub is_item: fn(&Regions, &RgbaImage) -> bool,
     pub weapon_regions: WeaponRegions,
     pub character: CharacterScreen,
     /// ONNX line-reading model trained on this game's font. Empty until trained.

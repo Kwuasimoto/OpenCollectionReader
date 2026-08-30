@@ -1,7 +1,7 @@
 //! Weapon detail panel → GOOD weapon. Weapons share the Bag panel with
 //! artifacts; the second header line (`Sword`, `Bow`, …) tells them apart.
 
-use crate::detect::count_stars;
+use super::count_stars;
 use crate::model::Weapon;
 use crate::ocr::{MIN_CONFIDENCE, WeaponText};
 use crate::profile::{ParseError, Regions, WeaponRegions};

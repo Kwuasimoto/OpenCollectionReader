@@ -257,18 +257,6 @@ pub struct CharacterText {
     pub confidence: CharacterConfidence,
 }
 
-/// Whether a line reads like `Lv. N`: a short non-digit prefix and one or
-/// two digits at the end, nothing else.
-pub fn looks_like_level(text: &str) -> bool {
-    // A sparkle right after the number reads as a trailing bullet or dot.
-    let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    let t = t.trim_end_matches(|c: char| !c.is_alphanumeric());
-    let digits = t.chars().rev().take_while(char::is_ascii_digit).count();
-    let prefix: String = t.chars().take(t.chars().count().saturating_sub(digits)).filter(|c| c.is_alphanumeric()).collect();
-    // `Lv.`, `L.`, `•Lv.` — never another number (`1 s,5`, `7 1 1,1`) or
-    // stray letters (`C T1`).
-    (1..=2).contains(&digits) && matches!(prefix.as_str(), "" | "Lv" | "L" | "v" | "LV" | "lv" | "l")
-}
 
 pub fn read_character_screen(
     ocr: &(dyn TextRecognizer + Sync),
@@ -304,7 +292,7 @@ pub fn read_character_screen(
         })?;
         let mut found = 0;
         for (candidate, (t, c)) in candidates.iter().zip(reads) {
-            if looks_like_level(&t) {
+            if (s.is_level_line)(&t) {
                 talents[found] = t;
                 talents_c[found] = c;
                 talent_boxes[found] = candidate.rect;

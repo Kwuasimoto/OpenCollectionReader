@@ -1,8 +1,5 @@
 import type { Weapon } from "./lib/commands";
-import { spaced } from "./lib/labels";
-
-/** Level cap per ascension phase, as the badge shows `Lv. level/cap`. */
-const LEVEL_CAPS = [20, 40, 50, 60, 70, 80, 90];
+import { LEVEL_CAPS, spaced } from "./lib/labels";
 
 type Props = { name: string; weapon: Weapon; note?: string };
 

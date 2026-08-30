@@ -2,10 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { collectionLoad, type Collection as Data } from "./lib/commands";
 import { onPipelineEvent } from "./lib/events";
-import { formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
+import { LEVEL_CAPS, formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
 
-/** Level cap per ascension phase. */
-const LEVEL_CAPS = [20, 40, 50, 60, 70, 80, 90];
 const SLOTS = ["flower", "plume", "sands", "goblet", "circlet"];
 
 /** Compact substat labels for one-line rows. */

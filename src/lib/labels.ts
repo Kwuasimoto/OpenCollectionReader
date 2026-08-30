@@ -39,3 +39,6 @@ export const formatValue = (key: string, value: number): string =>
 
 /** `"EmblemOfSeveredFate"` → `"Emblem Of Severed Fate"`, `"HuTao"` → `"Hu Tao"`. */
 export const spaced = (key: string): string => key.replace(/([a-z])([A-Z])/g, "$1 $2");
+
+/** Level cap per ascension phase — badges and screens show `level/cap`. */
+export const LEVEL_CAPS = [20, 40, 50, 60, 70, 80, 90];

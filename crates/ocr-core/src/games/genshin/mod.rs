@@ -8,6 +8,7 @@ pub mod vocab;
 pub mod weapon;
 
 use crate::layout::{Font, Ground, Rect, Region};
+use image::RgbaImage;
 use crate::profile::{CharacterScreen, GameProfile, Kind, Regions, Tab, WeaponRegions};
 
 /// Artifact slots and weapon types never collide, so the second header
@@ -20,6 +21,52 @@ pub fn kind_of(slot_line: &str) -> Option<Kind> {
     } else {
         None
     }
+}
+
+/// An item panel of any rarity shows at least one yellow star on the star
+/// row and a cream body. The blurred inventory behind an empty panel slot
+/// has neither; the header tint is deliberately not consulted so 1★–5★
+/// artifacts and weapons all pass.
+pub fn looks_like_item(regions: &Regions, panel: &RgbaImage) -> bool {
+    let (x, y) = regions.body_anchor;
+    let body_ok = x < panel.width() && y < panel.height() && {
+        let [r, g, b, _] = panel.get_pixel(x, y).0;
+        is_cream(r, g, b)
+    };
+    body_ok && count_stars(regions, panel) >= 1
+}
+
+/// Number of yellow star blobs along the star row (runs of ≥6 yellow
+/// pixels); rarity for artifacts and weapons alike.
+pub fn count_stars(regions: &Regions, panel: &RgbaImage) -> u8 {
+    let y = regions.star_row_y;
+    let (x0, x1) = regions.star_x_range;
+    if y >= panel.height() {
+        return 0;
+    }
+    let mut stars = 0u8;
+    let mut run = 0u32;
+    for x in x0..x1.min(panel.width()) {
+        let [r, g, b, _] = panel.get_pixel(x, y).0;
+        let yellow = r >= 200 && g >= 150 && b <= 120;
+        if yellow {
+            run += 1;
+        } else {
+            if run >= 6 {
+                stars += 1;
+            }
+            run = 0;
+        }
+    }
+    if run >= 6 {
+        stars += 1;
+    }
+    stars
+}
+
+/// The body background, `(236,229,216)` on the fixture.
+fn is_cream(r: u8, g: u8, b: u8) -> bool {
+    r >= 215 && g >= 205 && b >= 190 && r >= g && g >= b
 }
 
 const fn region(x: u32, y: u32, w: u32, h: u32, ground: Ground, font: Font) -> Region {
@@ -91,9 +138,30 @@ pub static GENSHIN: GameProfile = GameProfile {
         ],
         // Icons start at x≈265; the level text is right-aligned at ~255.
         talent_search: Rect::new(160, 420, 98, 480),
+        is_level_line: character::looks_like_level,
     },
+    is_item: looks_like_item,
     parse: parse::parse,
     parse_weapon: weapon::parse,
     read_character: character::read,
     kind_of,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    fn fixture() -> RgbaImage {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/storm-cage.png");
+        image::open(path).expect("fixtures/storm-cage.png present").to_rgba8()
+    }
+
+    #[test]
+    fn fixture_looks_like_item() {
+        assert!(looks_like_item(&GENSHIN.regions, &fixture()));
+        assert_eq!(count_stars(&GENSHIN.regions, &fixture()), 5);
+        assert!(!looks_like_item(&GENSHIN.regions, &RgbaImage::from_pixel(503, 849, Rgba([255, 255, 255, 255]))));
+        assert!(is_cream(236, 229, 216));
+    }
+}

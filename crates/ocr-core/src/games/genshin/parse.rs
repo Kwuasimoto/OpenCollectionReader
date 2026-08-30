@@ -199,7 +199,7 @@ pub fn parse_equipped(s: &str) -> String {
 
 /// Rarity = stars on the star row (shared with the detector).
 pub fn rarity_from_stars(regions: &Regions, panel: &RgbaImage) -> u8 {
-    crate::detect::count_stars(regions, panel)
+    super::count_stars(regions, panel)
 }
 
 /// The padlock glyph is coral (`~(254,138,117)`) when locked and grey when

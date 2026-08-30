@@ -1,8 +1,5 @@
 import type { Character } from "./lib/commands";
-import { spaced } from "./lib/labels";
-
-/** Level cap per ascension phase. */
-const LEVEL_CAPS = [20, 40, 50, 60, 70, 80, 90];
+import { LEVEL_CAPS, spaced } from "./lib/labels";
 
 type Props =
   | { name: string; character: Character; progress?: undefined }

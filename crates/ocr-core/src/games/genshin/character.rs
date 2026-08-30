@@ -111,6 +111,19 @@ fn ring_brightness(img: &RgbaImage, cx: u32, cy: u32) -> f32 {
     if n == 0 { 0.0 } else { sum / n as f32 }
 }
 
+/// Whether a line reads like `Lv. N`: a short non-digit prefix and one or
+/// two digits at the end, nothing else. The profile's `is_level_line`.
+pub fn looks_like_level(text: &str) -> bool {
+    // A sparkle right after the number reads as a trailing bullet or dot.
+    let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let t = t.trim_end_matches(|c: char| !c.is_alphanumeric());
+    let digits = t.chars().rev().take_while(char::is_ascii_digit).count();
+    let prefix: String = t.chars().take(t.chars().count().saturating_sub(digits)).filter(|c| c.is_alphanumeric()).collect();
+    // `Lv.`, `L.`, `•Lv.` — never another number (`1 s,5`, `7 1 1,1`) or
+    // stray letters (`C T1`).
+    (1..=2).contains(&digits) && matches!(prefix.as_str(), "" | "Lv" | "L" | "v" | "LV" | "lv" | "l")
+}
+
 /// A talent level raised by a constellation is drawn cyan (63,227,227)
 /// instead of white; ≥30 such pixels in the level box means boosted. The
 /// test is strict (G and B above 200) because a Cryo sky or an Anemo haze
@@ -305,7 +318,7 @@ mod tests {
 
     #[test]
     fn level_lines_look_like_levels() {
-        use crate::ocr::looks_like_level;
+        use super::looks_like_level;
         for ok in ["Lv. 1", "Lv. 13", "L. 4", "Lv.9", "•Lv. 2", "Lv. 1•", "Lv. 6."] {
             assert!(looks_like_level(ok), "{ok:?}");
         }

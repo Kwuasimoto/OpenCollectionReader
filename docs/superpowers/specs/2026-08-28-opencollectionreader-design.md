@@ -247,6 +247,28 @@ Always-on-top is a toggle in the header.
 - `detect`: same image twice → one emit; two different images → two emits.
 - `capture`: manual.
 
+## Second game playbook
+
+v1 ships Genshin only; a second game (HSR, ZZZ) is a second `games/<game>/`
+module and profile, not a rewrite. The rules that keep that true:
+
+- **Dependency direction**: engine modules (`capture`, `detect`, `crnn`,
+  `ocr`, `pipeline`, `store`) never import `games/*` outside `#[cfg(test)]`.
+  Game content — panel colors, label prefixes, vocab, geometry — lives in
+  the game module and reaches the engine as profile data or fn pointers
+  (`is_item`, `is_level_line`, `kind_of`, `parse`, `parse_weapon`,
+  `read_character`).
+- **What transfers unchanged**: capture, the detector mechanics, the CRNN
+  engine and the per-game model/charset training pipeline, the settle /
+  hold / queue machinery, most UI plumbing.
+- **Generalized only when the second game's shapes are on the table**
+  (deliberate YAGNI — guessing them now is the wrong abstraction): the
+  GOOD-specific `model.rs` / `store.rs` (HSR targets a different optimizer
+  format), the `Tab`/`TabData` three-tab character flow, the `Event`
+  variants, and the parse output types (they become game-owned entries
+  then). The shell also grows a profile picker — it hardcodes `&GENSHIN`
+  today.
+
 ## Out of scope for v1
 
 Other resolutions, other languages, weapons and characters, leveled-artifact
