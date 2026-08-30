@@ -8,40 +8,44 @@ type Props =
 /** A finished character entry, or the tabs still missing for one. */
 export function CharacterCard(props: Props) {
   const tick = (ok: boolean, label: string) => (
-    <span className={ok ? "text-emerald-300" : "text-neutral-500"}>
+    <span className={`font-mono text-xs ${ok ? "text-go" : "text-ink-faint"}`}>
       {label} {ok ? "✓" : "…"}
     </span>
   );
   if (props.character) {
     const c = props.character;
     return (
-      <div className="rounded border border-neutral-800 bg-neutral-900/60 p-3 text-sm">
-        <div className="flex items-baseline justify-between gap-3">
-          <div className="truncate">
-            <span className="font-semibold">{props.name}</span>
-            <span className="ml-2 text-neutral-500">
-              character · Lv. {c.level}/{LEVEL_CAPS[c.ascension] ?? "?"} · C{c.constellation}
-            </span>
-          </div>
-          <span className="shrink-0 text-xs text-neutral-500">{spaced(c.key)}</span>
+      <div className="relative overflow-hidden border border-line bg-surface-1 px-3.5 py-3 text-sm">
+        <div className="flex items-baseline gap-3">
+          <span className="font-display text-[10px] font-semibold tracking-[0.18em] text-accent uppercase">
+            Target locked · character
+          </span>
+          <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-faint">{spaced(c.key)}</span>
         </div>
-        <div className="mt-1 text-neutral-400">
-          Talents {c.talent.auto} / {c.talent.skill} / {c.talent.burst}
+        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3">
+          <h3 className="truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
+          <span className="font-mono text-[13px] text-ink-dim tabular-nums">
+            Lv. <span className="text-ink">{c.level}</span>/{LEVEL_CAPS[c.ascension] ?? "?"} · C<span className="text-ink">{c.constellation}</span>
+          </span>
+        </div>
+        <div className="mt-1.5 font-mono text-xs text-ink-dim tabular-nums">
+          Talents <span className="text-ink">{c.talent.auto}</span> · <span className="text-ink">{c.talent.skill}</span> ·{" "}
+          <span className="text-ink">{c.talent.burst}</span>
         </div>
       </div>
     );
   }
   const p = props.progress;
   return (
-    <div className="rounded border border-neutral-800 bg-neutral-900/60 p-3 text-sm">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="truncate">
-          <span className="font-semibold">{props.name}</span>
-          <span className="ml-2 text-neutral-500">character · reading tabs</span>
-        </div>
-        <span className="shrink-0 text-xs text-neutral-500">{spaced(p.key)}</span>
+    <div className="relative overflow-hidden border border-line bg-surface-1 px-3.5 py-3 text-sm">
+      <div className="flex items-baseline gap-3">
+        <span className="font-display text-[10px] font-semibold tracking-[0.18em] text-ink-dim uppercase">
+          Reading character · tabs
+        </span>
+        <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-faint">{spaced(p.key)}</span>
       </div>
-      <div className="mt-1 flex gap-4">
+      <h3 className="mt-0.5 truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
+      <div className="mt-1.5 flex gap-4">
         {tick(p.attributes, "Attributes")}
         {tick(p.constellation, "Constellation")}
         {tick(p.talents, "Talents")}

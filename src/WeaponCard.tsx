@@ -5,22 +5,21 @@ type Props = { name: string; weapon: Weapon; note?: string };
 
 export function WeaponCard({ name, weapon: w, note }: Props) {
   return (
-    <div className="rounded border border-neutral-800 bg-neutral-900/60 p-3 text-sm">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="truncate">
-          <span className="font-semibold">{name}</span>
-          <span className="ml-2 text-neutral-500">
-            weapon · Lv. {w.level}/{LEVEL_CAPS[w.ascension] ?? "?"} · R{w.refinement}
-          </span>
-        </div>
-        <span className="shrink-0 text-xs text-neutral-500">
-          {w.lock ? "locked" : "unlocked"}
-          {note ? ` · ${note}` : ""}
+    <div className={`relative overflow-hidden border bg-surface-1 px-3.5 py-3 text-sm ${note ? "border-warn/40" : "border-line"}`}>
+      <div className="flex items-baseline gap-3">
+        <span className={`font-display text-[10px] font-semibold tracking-[0.18em] uppercase ${note ? "text-warn" : "text-accent"}`}>
+          {note ? "Duplicate · weapon" : "Target locked · weapon"}
+        </span>
+        <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-faint">{w.lock ? "locked" : "unlocked"}</span>
+      </div>
+      <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3">
+        <h3 className="truncate font-display text-lg font-bold tracking-wide">{name}</h3>
+        <span className="font-mono text-[13px] text-ink-dim tabular-nums">
+          Lv. <span className="text-ink">{w.level}</span>/{LEVEL_CAPS[w.ascension] ?? "?"} · R<span className="text-ink">{w.refinement}</span>
         </span>
       </div>
-      <div className="mt-1 text-neutral-400">
-        {spaced(w.key)}
-        {w.location ? ` · on ${spaced(w.location)}` : " · unequipped"}
+      <div className="mt-1.5 text-xs text-ink-dim">
+        {spaced(w.key)} {w.location ? `· on ${spaced(w.location)}` : "· unequipped"}
       </div>
     </div>
   );

@@ -19,7 +19,7 @@ import {
   rejectsDir,
   samplesDir,
 } from "./lib/commands";
-import { onPipelineEvent, type Artifact, type PipelineState } from "./lib/events";
+import { onPipelineEvent, type Artifact, type PipelineEvent, type PipelineState } from "./lib/events";
 import type { Character, Weapon } from "./lib/commands";
 
 const OUTPUT_KEY = "outputPath";
@@ -66,6 +66,9 @@ export default function App() {
   const [onTop, setOnTop] = useState(false);
   const [recordSamples, setRecordSamples] = useState(() => readStored(RECORD_KEY) === "1");
   const [samples, setSamples] = useState(0);
+  /** Bumped per logged/duplicate event so the live card remounts and its
+   *  target-lock animation restarts. */
+  const [eventSeq, setEventSeq] = useState(0);
 
   useEffect(() => {
     const stored = readStored(OUTPUT_KEY);
@@ -74,7 +77,10 @@ export default function App() {
     void logPath().then((r) => setLogFile(r.success ? r.data : ""));
     void pipelineRunning().then((r) => r.success && setRunning(r.data));
 
-    const unlisten = onPipelineEvent((e) => {
+    const handle = (e: PipelineEvent) => {
+      if (["artifact-logged", "duplicate", "weapon-logged", "weapon-duplicate", "character-logged"].includes(e.type)) {
+        setEventSeq((n) => n + 1);
+      }
       switch (e.type) {
         case "status":
           setStatus({ state: e.state, detail: e.detail });
@@ -111,7 +117,13 @@ export default function App() {
           setSamples(e.count);
           break;
       }
-    });
+    };
+    if (import.meta.env.DEV) {
+      // Deterministic scan-feedback testing: pipeline events cannot be
+      // replayed from disk, so scripts/devtools.mjs fires synthetic ones.
+      (window as unknown as { __injectPipelineEvent?: typeof handle }).__injectPipelineEvent = handle;
+    }
+    const unlisten = onPipelineEvent(handle);
     return () => {
       void unlisten.then((f) => f());
     };
@@ -216,57 +228,54 @@ export default function App() {
             )}
           </section>
 
-          <section className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-            <span>
-              This session: <span className="font-semibold">{counts.session}</span>
-            </span>
-            <span>
-              In file: <span className="font-semibold">{counts.total}</span>
-            </span>
-            <span className="text-neutral-400">
-              Weapons: <span className="font-semibold text-neutral-200">{weaponCounts.session}</span>
-              {weaponCounts.total !== null && (
-                <>
-                  {" "}
-                  / <span className="font-semibold text-neutral-200">{weaponCounts.total}</span> in file
-                </>
-              )}
-            </span>
-            {characterCount !== null && (
-              <span className="text-neutral-400">
-                Characters in file: <span className="font-semibold text-neutral-200">{characterCount}</span>
+          <section className="flex flex-wrap items-stretch gap-2">
+            <Readout label="Session" value={counts.session} />
+            <Readout label="In file" value={counts.total} />
+            <Readout label="Weapons" value={weaponCounts.total ?? weaponCounts.session} sub={weaponCounts.total !== null ? `+${weaponCounts.session} now` : undefined} />
+            <Readout label="Characters" value={characterCount ?? "—"} />
+            <div className="flex min-w-52 flex-1 flex-col items-end justify-between gap-1.5">
+              <span className="flex gap-2">
+                <button onClick={() => void reveal(rejectsDir)} className={button}>
+                  Rejects folder
+                </button>
+                <button onClick={() => void reveal(samplesDir)} className={button}>
+                  Samples folder
+                </button>
               </span>
-            )}
-            <label className="flex items-center gap-2 text-neutral-300" title="Save every panel seen to the samples folder, for training a model">
-              <input type="checkbox" checked={recordSamples} onChange={toggleRecord} disabled={running} />
-              Record panels for training
-              {samples > 0 && <span className="text-neutral-500">({samples} saved)</span>}
-            </label>
-            <span className="ml-auto flex gap-2">
-              <button onClick={() => void reveal(rejectsDir)} className={button}>
-                Rejects folder
-              </button>
-              <button onClick={() => void reveal(samplesDir)} className={button}>
-                Samples folder
-              </button>
-            </span>
-            {error && <span className="w-full truncate text-red-400">{error}</span>}
-            {!error && lastRejected && <span className="w-full truncate text-amber-300">Last rejected: {lastRejected}</span>}
+              <label className="flex items-center gap-2 text-xs text-ink-dim" title="Save every panel seen to the samples folder, for training a model">
+                <input type="checkbox" checked={recordSamples} onChange={toggleRecord} disabled={running} />
+                Record panels for training
+                {samples > 0 && <span className="text-ink-faint">({samples} saved)</span>}
+              </label>
+            </div>
+            {error && <span className="w-full truncate text-sm text-stop">{error}</span>}
+            {!error && lastRejected && <span className="w-full truncate text-sm text-warn">Last rejected: {lastRejected}</span>}
           </section>
 
           <section>
             {last ? (
-              last.kind === "artifact" ? (
-                <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
-              ) : last.kind === "weapon" ? (
-                <WeaponCard name={last.name} weapon={last.weapon} note={last.note} />
-              ) : last.kind === "character" ? (
-                <CharacterCard name={last.name} character={last.character} />
-              ) : (
-                <CharacterCard name={last.name} progress={last.progress} />
-              )
+              <div key={eventSeq} className="relative">
+                {last.kind !== "character-progress" && !("note" in last && last.note) && (
+                  <>
+                    <span className="brk brk-tl" /><span className="brk brk-tr" />
+                    <span className="brk brk-bl" /><span className="brk brk-br" />
+                    <div className="sweep-beam" aria-hidden />
+                  </>
+                )}
+                <div className={last.kind !== "character-progress" && !("note" in last && last.note) ? "motion-safe:animate-lock" : undefined}>
+                  {last.kind === "artifact" ? (
+                    <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
+                  ) : last.kind === "weapon" ? (
+                    <WeaponCard name={last.name} weapon={last.weapon} note={last.note} />
+                  ) : last.kind === "character" ? (
+                    <CharacterCard name={last.name} character={last.character} />
+                  ) : (
+                    <CharacterCard name={last.name} progress={last.progress} />
+                  )}
+                </div>
+              </div>
             ) : (
-              <div className="rounded border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
+              <div className="border border-dashed border-line p-3 text-sm text-ink-faint">
                 Nothing logged yet. Press Start, then click through Bag → Artifacts / Weapons, or a character's Attributes,
                 Constellation and Talents tabs.
               </div>
@@ -302,6 +311,17 @@ export default function App() {
         </>
       )}
       </main>
+    </div>
+  );
+}
+
+/** One labeled mono counter on the Scan tab. */
+function Readout({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
+  return (
+    <div className="min-w-28 border border-line bg-surface-1 px-3 py-1.5">
+      <span className="block font-display text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">{label}</span>
+      <span className="font-mono text-xl text-ink tabular-nums">{value}</span>
+      {sub && <span className="ml-2 font-mono text-[10px] text-ink-faint">{sub}</span>}
     </div>
   );
 }
