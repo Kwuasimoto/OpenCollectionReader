@@ -18,7 +18,9 @@ pub fn parse(regions: &Regions, text: &PanelText, panel: &RgbaImage) -> Result<A
     confident("main_label", c.main_label)?;
     confident("main_value", c.main_value)?;
     confident("level", c.level)?;
-    if !text.equipped.is_empty() {
+    // A strip that snaps to nobody is the Traveler by rule; only an
+    // attribution to a real character needs to be confident.
+    if !text.equipped.is_empty() && vocab::snap_character(&equipped_name(&text.equipped)).is_some() {
         confident("equipped", c.equipped)?;
     }
     let slot_key = vocab::snap_slot(&text.slot).ok_or_else(|| ParseError::NotAnArtifact(text.slot.clone()))?;
@@ -164,6 +166,15 @@ fn parse_substat(line: &str, rarity: u8) -> Result<Substat, ParseError> {
 /// `"Equipped: Xiangling"` → `"Xiangling"`. Unknown names (the Traveler's
 /// player-chosen name, or a misread) become `""` with a warning rather than
 /// blocking the artifact.
+/// The name part of an `Equipped: <name>` strip, empty when absent.
+fn equipped_name(s: &str) -> String {
+    let rest = match s.to_ascii_lowercase().find("equipped") {
+        Some(i) => &s[i + "equipped".len()..],
+        None => s,
+    };
+    rest.trim_start_matches(|c: char| c == ':' || c == '?' || c.is_whitespace()).trim().to_string()
+}
+
 pub fn parse_equipped(s: &str) -> String {
     let s = s.trim();
     let rest = match s.to_ascii_lowercase().find("equipped") {

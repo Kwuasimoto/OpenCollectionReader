@@ -286,23 +286,25 @@ impl CharacterScreen {
         }
     }
 
-    /// Rows in the talent search window that could be a `Lv. N` line: text
-    /// that is neutral white or boost-cyan, right-aligned and short (a
-    /// level is ~45 px wide; names run far left). Colour alone cannot tell
-    /// names from levels on bright scenes, so these are candidates for the
-    /// reader to confirm, top to bottom.
+    /// Rows in the talent search window that could be a `Lv. N` line. Text
+    /// is found by its edges — a text row alternates ink and gaps many
+    /// times per line, while the scene behind it (a bright Cryo sky, a
+    /// warm Pyro haze) is smooth — so no colour rule is needed. A level is
+    /// short and right-aligned; a row with edges near the window's left
+    /// side is a name and is not a candidate. Candidates for the reader to
+    /// confirm, top to bottom.
     fn talent_bands(&self, img: &RgbaImage) -> Vec<(u32, u32)> {
         let s = self.talent_search;
         let short_from = s.x + 18;
+        let luma = |x: u32, y: u32| -> i32 {
+            let [r, g, b, _] = img.get_pixel(x, y).0;
+            (i32::from(r) * 299 + i32::from(g) * 587 + i32::from(b) * 114) / 1000
+        };
         let row = |y: u32| -> (u32, u32) {
-            // (level-coloured pixels in the window, of which left of `short_from`)
+            // (edges in the window, of which left of `short_from`)
             let (mut n, mut left) = (0u32, 0u32);
-            for x in s.x..(s.x + s.w).min(img.width()) {
-                let [r, g, b, _] = img.get_pixel(x, y).0;
-                let (lo, hi) = (r.min(g).min(b), r.max(g).max(b));
-                let neutral = lo > 180 && hi - lo < 25;
-                let cyan = r < 120 && g > 150 && b > 150;
-                if neutral || cyan {
+            for x in (s.x + 1)..(s.x + s.w).min(img.width()) {
+                if (luma(x, y) - luma(x - 1, y)).abs() > 45 {
                     n += 1;
                     if x < short_from {
                         left += 1;
@@ -316,7 +318,7 @@ impl CharacterScreen {
         let mut long_rows = 0u32;
         for y in s.y..=(s.y + s.h).min(img.height()) {
             let (n, left) = if y < s.y + s.h && y < img.height() { row(y) } else { (0, 0) };
-            let ink = n >= 3;
+            let ink = n >= 6;
             match (start, ink) {
                 (None, true) => {
                     start = Some(y);

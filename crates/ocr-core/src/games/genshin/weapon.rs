@@ -21,10 +21,13 @@ pub fn parse(regions: &Regions, w: &WeaponRegions, text: &WeaponText, panel: &Rg
     let kind = vocab::snap_weapon_type(&text.kind).ok_or_else(|| ParseError::NotAWeapon(text.kind.clone()))?;
     let c = &text.confidence;
     gate("kind", c.kind)?;
-    gate("name", c.name)?;
     gate("level", c.level)?;
     gate("base ATK", c.base_atk)?;
-    gate("equipped", c.equipped)?;
+    // A strip that snaps to nobody is the Traveler by rule; only an
+    // attribution to a real character needs to be confident.
+    if vocab::snap_character(&parse_equipped_name(&text.equipped)).is_some() {
+        gate("equipped", c.equipped)?;
+    }
 
     let stars = count_stars(regions, panel);
     if !(1..=5).contains(&stars) {
@@ -32,6 +35,11 @@ pub fn parse(regions: &Regions, w: &WeaponRegions, text: &WeaponText, panel: &Rg
     }
     let (key, weapon_type) =
         vocab::snap_weapon(&text.name).ok_or_else(|| ParseError::UnknownName { what: "weapon", text: text.name.clone() })?;
+    // Letters are snapped to a closed list: a name that matches an entry
+    // exactly cannot be wrong, however unsure the model was of one glyph.
+    if vocab::normalize(&text.name) != vocab::normalize(key) {
+        gate("name", c.name)?;
+    }
     if weapon_type != kind {
         return Err(ParseError::UnknownName { what: "weapon", text: format!("{} (panel says {})", text.name, text.kind) });
     }
@@ -55,6 +63,15 @@ pub fn parse(regions: &Regions, w: &WeaponRegions, text: &WeaponText, panel: &Rg
         location: parse_equipped(&text.equipped),
         lock: lock_is_coral(w.lock, panel),
     })
+}
+
+/// The name part of an `Equipped: <name>` strip, empty when absent.
+fn parse_equipped_name(s: &str) -> String {
+    let rest = match s.to_ascii_lowercase().find("equipped") {
+        Some(i) => &s[i + "equipped".len()..],
+        None => s,
+    };
+    rest.trim_start_matches(|c: char| c == ':' || c == '?' || c.is_whitespace()).trim().to_string()
 }
 
 pub(crate) fn gate(region: &str, confidence: f32) -> Result<(), ParseError> {

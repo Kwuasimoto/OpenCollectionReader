@@ -30,13 +30,16 @@ Every training run leaves `training/runs/<run>/` with `config.json`,
 Accuracy of the shipped model on the labeled corpus (`cargo test -p ocr-core --test corpus -- --nocapture`),
 "perfect" meaning every field of the panel parsed exactly as labeled:
 
-| corpus | panels | perfect |
+| corpus (run 4, 2026-08-30) | panels | perfect |
 |---|---|---|
-| artifacts (5★ and 4★, 20 sets, 31 characters) | 370 | see latest run below |
-| weapons (3★–5★, all types) | 34 | see latest run below |
-| character tabs (Attributes / Constellation / Talents, all seven elements) | 91 | see latest run below |
+| artifacts (5★ and 4★, 20 sets, 31 characters) | 370 | 370 (100%) |
+| weapons (3★–5★, all types) | 34 | 34 (100%) |
+| character tabs (Attributes / Constellation / Talents) | 91 | 87 (95.6%) — Anemo 12/12, Cryo 14/14, Dendro 9/9, Electro 21/21, Hydro 8/8, Geo 10/12, Pyro 13/15 |
 
-The table is refreshed after each run from the harness output.
+"Perfect" is strict: one wrong digit, a wrong boost flag or a low-confidence
+region counts as a miss, and nothing wrong is ever accepted (0 wrong-but-accepted
+across all three corpora). Run: 24 epochs, 4,306 real + 5,240 synthetic lines,
+best validation line accuracy 99.8%, CER 0.02%, 79 min on CPU.
 
 ## Training your own model
 

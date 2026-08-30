@@ -1,0 +1,10 @@
+{
+  "run": "run4-characters",
+  "finished": "2026-08-30 13:43:43",
+  "best_val_line_acc": 99.81,
+  "best_val_cer": 0.021,
+  "val_wrong": 8,
+  "val_total": 4306,
+  "parameters": 687148,
+  "model": "models/genshin.onnx"
+}

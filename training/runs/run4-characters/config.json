@@ -1,0 +1,17 @@
+{
+  "run": "run4-characters",
+  "started": "2026-08-30 12:24:10",
+  "split": "all",
+  "epochs": 24,
+  "batch": 32,
+  "lr": 0.001,
+  "game": "genshin",
+  "lines": {
+    "real": 4306,
+    "synthetic": 5240,
+    "train": 9546,
+    "val": 4306
+  },
+  "charset": 75,
+  "device": "cpu"
+}

@@ -110,13 +110,15 @@ fn ring_brightness(img: &RgbaImage, cx: u32, cy: u32) -> f32 {
 }
 
 /// A talent level raised by a constellation is drawn cyan (63,227,227)
-/// instead of white; ≥30 cyan pixels in the level box means boosted.
+/// instead of white; ≥30 such pixels in the level box means boosted. The
+/// test is strict (G and B above 200) because a Cryo sky or an Anemo haze
+/// passes a looser one — a boosted box measured 193–200, unboosted ones 0.
 pub fn is_boosted(r: Rect, img: &RgbaImage) -> bool {
     let mut cyan = 0u32;
     for y in r.y..(r.y + r.h).min(img.height()) {
         for x in r.x..(r.x + r.w).min(img.width()) {
             let [rr, g, b, _] = img.get_pixel(x, y).0;
-            if rr < 120 && g > 150 && b > 150 {
+            if rr < 120 && g > 200 && b > 200 {
                 cyan += 1;
             }
         }
