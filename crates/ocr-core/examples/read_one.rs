@@ -7,7 +7,7 @@
 use ocr_core::GENSHIN;
 use ocr_core::crnn::CrnnRecognizer;
 use ocr_core::layout::Region;
-use ocr_core::ocr::{TextRecognizer, crop, read_panel, read_weapon_panel};
+use ocr_core::ocr::{TextRecognizer, crop, read_character_screen, read_panel, read_weapon_panel};
 use ocr_core::profile::Kind;
 
 fn main() {
@@ -21,6 +21,24 @@ fn main() {
     };
     for path in std::env::args().skip(1) {
         let panel = image::open(&path).expect("open panel").to_rgba8();
+        if GENSHIN.character.is_composite(&panel) {
+            let screen = &GENSHIN.character;
+            println!("== {path} (character screen)");
+            let Some(tab) = screen.active_tab(&panel) else {
+                println!("  no data tab open");
+                continue;
+            };
+            let t = read_character_screen(recognizer, &GENSHIN, tab, &panel).expect("read character screen");
+            let c = &t.confidence;
+            println!("  tab {tab:?}  element {:?}  settled {}", screen.element(&panel), screen.settled(tab, &panel));
+            println!("  name        {:5.2}  {:?}", c.name, t.name);
+            println!("  level       {:5.2}  {:?}", c.level, t.level);
+            for i in 0..3 {
+                println!("  talent{i}     {:5.2}  {:?}  box y={}", c.talents[i], t.talents[i], t.talent_boxes[i].y);
+            }
+            println!("  candidates  {:?}", screen.talent_candidates(&panel).iter().map(|r| r.rect.y).collect::<Vec<_>>());
+            continue;
+        }
         let text = read_panel(recognizer, &GENSHIN, &panel).expect("read panel");
         let c = &text.confidence;
         println!("== {path}");

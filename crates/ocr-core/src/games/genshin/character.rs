@@ -29,8 +29,10 @@ pub fn identify(screen: &CharacterScreen, name: &str, composite: &RgbaImage) -> 
 /// `Lv. 6` → 6 (the number as displayed, boost included).
 pub fn parse_talent(s: &str) -> Result<u8, ParseError> {
     let bad = || ParseError::BadNumber { what: "talent level", text: s.to_string() };
+    // A sparkle right after the number reads as a trailing bullet or dot.
     let digits: String = s
         .trim_end()
+        .trim_end_matches(|c: char| !c.is_alphanumeric())
         .chars()
         .rev()
         .map_while(|c| match c {
@@ -242,6 +244,8 @@ mod tests {
         assert_eq!(parse_talent("Lv. 6").unwrap(), 6);
         assert_eq!(parse_talent("Lv. 13").unwrap(), 13);
         assert_eq!(parse_talent("Lv. l").unwrap(), 1);
+        assert_eq!(parse_talent("Lv. 1•").unwrap(), 1, "sparkle after the digit");
+        assert_eq!(parse_talent("Lv. 4.").unwrap(), 4);
         assert!(parse_talent("Lv. 0").is_err());
         assert!(parse_talent("Lv.").is_err());
     }
@@ -302,7 +306,7 @@ mod tests {
     #[test]
     fn level_lines_look_like_levels() {
         use crate::ocr::looks_like_level;
-        for ok in ["Lv. 1", "Lv. 13", "L. 4", "Lv.9", "•Lv. 2"] {
+        for ok in ["Lv. 1", "Lv. 13", "L. 4", "Lv.9", "•Lv. 2", "Lv. 1•", "Lv. 6."] {
             assert!(looks_like_level(ok), "{ok:?}");
         }
         for bad in ["Fortune", "75 / Type II", "1x", "•,AC", "F VI0S", "", "Creation - 6308"] {

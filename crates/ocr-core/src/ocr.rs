@@ -222,7 +222,9 @@ pub struct CharacterText {
 /// Whether a line reads like `Lv. N`: a short non-digit prefix and one or
 /// two digits at the end, nothing else.
 pub fn looks_like_level(text: &str) -> bool {
+    // A sparkle right after the number reads as a trailing bullet or dot.
     let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let t = t.trim_end_matches(|c: char| !c.is_alphanumeric());
     let digits = t.chars().rev().take_while(char::is_ascii_digit).count();
     (1..=2).contains(&digits) && t.chars().count() - digits <= 4
 }
