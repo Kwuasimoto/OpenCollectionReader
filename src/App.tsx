@@ -8,6 +8,7 @@ import { CharacterCard } from "./CharacterCard";
 import { LogPane } from "./LogPane";
 import { Review } from "./Review";
 import { Collection } from "./Collection";
+import { TitleBar } from "./TitleBar";
 import {
   defaultOutputPath,
   logPath,
@@ -31,12 +32,6 @@ type Last =
   | { kind: "weapon"; name: string; weapon: Weapon; note?: string }
   | { kind: "character"; name: string; character: Character }
   | { kind: "character-progress"; name: string; progress: { key: string; attributes: boolean; constellation: boolean; talents: boolean } };
-
-const DOT: Record<PipelineState, string> = {
-  watching: "bg-emerald-400",
-  searching: "bg-amber-400",
-  stopped: "bg-neutral-500",
-};
 
 function readStored(key: string): string | null {
   try {
@@ -177,32 +172,24 @@ export default function App() {
   const tabButton = (t: Tab, label: string) => (
     <button
       onClick={() => setTab(t)}
-      className={`rounded px-3 py-1 text-sm ${tab === t ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-neutral-200"}`}
+      className={`border-b-2 px-3.5 pt-1.5 pb-2 font-display text-xs font-semibold tracking-[0.16em] uppercase transition-colors ${
+        tab === t ? "border-accent text-accent" : "border-transparent text-ink-faint hover:text-ink-dim"
+      }`}
     >
       {label}
     </button>
   );
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3">
-      <header className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold">OpenCollectionReader</h1>
-          <p className="flex items-center gap-2 text-xs text-neutral-400">
-            <span className={`inline-block h-2 w-2 rounded-full ${DOT[status.state]}`} />
-            <span className="truncate">{status.detail}</span>
-          </p>
-        </div>
-        <nav className="flex gap-1 rounded border border-neutral-800 p-1">
-          {tabButton("scan", "Scan")}
-          {tabButton("collection", "Collection")}
-          {tabButton("review", "Review")}
-          {tabButton("log", "Log")}
-        </nav>
-        <button onClick={() => void toggleOnTop()} className={button} title="Keep this window above the game">
-          {onTop ? "On top ✓" : "On top"}
-        </button>
-      </header>
+    <div className="flex h-full flex-col">
+      <TitleBar status={status} onTop={onTop} onToggleOnTop={() => void toggleOnTop()} />
+      <nav className="flex gap-0.5 border-b border-line px-3 pt-1.5">
+        {tabButton("scan", "Scan")}
+        {tabButton("collection", "Collection")}
+        {tabButton("review", "Review")}
+        {tabButton("log", "Log")}
+      </nav>
+      <main className="flex min-h-0 flex-1 flex-col gap-3 p-3">
 
       {tab === "scan" && (
         <>
@@ -314,6 +301,7 @@ export default function App() {
           </section>
         </>
       )}
+      </main>
     </div>
   );
 }
