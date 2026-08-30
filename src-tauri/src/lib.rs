@@ -47,10 +47,39 @@ pub fn run() {
             review::review_vocab,
             collection::collection_load,
         ])
-        .setup(|_app| {
+        .setup(|app| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                remove_focus_border(&window);
+            }
             log::info!("OpenCollectionReader started");
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Windows paints undecorated windows with an accent-coloured focus border
+/// on focus (DWMWA_BORDER_COLOR follows the OS theme and fights the app
+/// theme), so it is removed once at startup. The drop shadow stays.
+fn remove_focus_border(window: &tauri::WebviewWindow) {
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut core::ffi::c_void,
+            attr: u32,
+            value: *const core::ffi::c_void,
+            size: u32,
+        ) -> i32;
+    }
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let color = DWMWA_COLOR_NONE;
+    let rc = unsafe { DwmSetWindowAttribute(hwnd.0, DWMWA_BORDER_COLOR, (&raw const color).cast(), 4) };
+    if rc != 0 {
+        log::warn!("could not remove the window focus border (HRESULT {rc:#x})");
+    }
 }

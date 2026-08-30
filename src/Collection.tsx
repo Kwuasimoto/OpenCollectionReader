@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { collectionLoad, type Collection as Data } from "./lib/commands";
 import { onPipelineEvent } from "./lib/events";
@@ -22,17 +22,19 @@ const SHORT_STAT: Record<string, string> = {
 
 type View = "characters" | "weapons" | "artifacts";
 
+const RARITY_COLOR: Record<number, string> = { 5: "text-rarity-5", 4: "text-rarity-4", 3: "text-rarity-3" };
+
 const chip = (active: boolean) =>
-  `rounded-full border px-2.5 py-0.5 text-xs ${
-    active ? "border-neutral-500 bg-neutral-800 text-white" : "border-neutral-800 text-neutral-400 hover:text-neutral-200"
+  `border px-2.5 py-0.5 font-display text-xs font-medium tracking-wide ${
+    active ? "border-accent/50 bg-accent/10 text-accent" : "border-line text-ink-dim hover:text-ink"
   }`;
 
-function Tile({ value, label, sub }: { value: number; label: string; sub?: string }) {
+function Tile({ value, label, sub }: { value: number; label: string; sub?: ReactNode }) {
   return (
-    <div className="min-w-32 flex-1 rounded border border-neutral-800 bg-neutral-900/60 px-3 py-2">
-      <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      <div className="text-xs text-neutral-400">{label}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-neutral-500">{sub}</div>}
+    <div className="min-w-32 flex-1 border border-line bg-surface-1 px-3 py-2">
+      <div className="font-display text-2xl font-bold tabular-nums">{value}</div>
+      <div className="font-display text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">{label}</div>
+      {sub && <div className="mt-0.5 font-mono text-[11px] text-ink-faint">{sub}</div>}
     </div>
   );
 }
@@ -110,13 +112,13 @@ export function Collection({ outputPath }: { outputPath: string }) {
   const viewButton = (v: View, label: string, count: number) => (
     <button
       onClick={() => setView(v)}
-      className={`rounded px-3 py-1 text-sm ${view === v ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-neutral-200"}`}
+      className={`px-3 py-1 font-display text-xs font-semibold tracking-[0.14em] uppercase transition-colors ${view === v ? "bg-surface-2 text-accent" : "text-ink-faint hover:text-ink-dim"}`}
     >
-      {label} <span className="text-neutral-500 tabular-nums">{count}</span>
+      {label} <span className="text-ink-faint tabular-nums">{count}</span>
     </button>
   );
 
-  const th = "px-2 py-1.5 text-left text-[11px] font-medium uppercase tracking-wide text-neutral-500";
+  const th = "px-2 py-1.5 text-left font-display text-[10px] font-semibold tracking-[0.14em] uppercase text-ink-faint";
   const td = "px-2 py-1.5 align-top";
 
   return (
@@ -127,30 +129,41 @@ export function Collection({ outputPath }: { outputPath: string }) {
         <Tile
           value={data?.artifacts.length ?? 0}
           label="artifacts"
-          sub={byRarity.map(([r, n]) => `${r}★ ${n}`).join(" · ") || undefined}
+          sub={
+            byRarity.length > 0 && (
+              <>
+                {byRarity.map(([r, n], i) => (
+                  <span key={r}>
+                    {i > 0 && " · "}
+                    <span className={RARITY_COLOR[r] ?? ""}>{r}★</span> {n}
+                  </span>
+                ))}
+              </>
+            )
+          }
         />
-        <div className="flex min-w-56 flex-[2] flex-col justify-center gap-1 rounded border border-neutral-800 bg-neutral-900/60 px-3 py-2 text-xs">
+        <div className="flex min-w-56 flex-[2] flex-col justify-center gap-1 rounded border border-line bg-surface-1 px-3 py-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="truncate font-mono text-neutral-400" title={outputPath}>
+            <span className="truncate font-mono text-ink-dim" title={outputPath}>
               {outputPath || "no output file chosen"}
             </span>
-            <button onClick={() => outputPath && void revealItemInDir(outputPath)} className="shrink-0 rounded border border-neutral-700 px-2 py-0.5 hover:bg-neutral-800">
+            <button onClick={() => outputPath && void revealItemInDir(outputPath)} className="shrink-0 rounded border border-line px-2 py-0.5 hover:bg-surface-2">
               Reveal
             </button>
-            <button onClick={() => void load()} className="shrink-0 rounded border border-neutral-700 px-2 py-0.5 hover:bg-neutral-800">
+            <button onClick={() => void load()} className="shrink-0 rounded border border-line px-2 py-0.5 hover:bg-surface-2">
               Refresh
             </button>
           </div>
-          <div className="text-neutral-500">
+          <div className="text-ink-faint">
             Import it in Genshin Optimizer: Settings → Database → Import → GOOD.
-            {loadedAt && <span className="ml-2 text-neutral-600">loaded {loadedAt}</span>}
+            {loadedAt && <span className="ml-2 text-ink-faint">loaded {loadedAt}</span>}
           </div>
         </div>
       </section>
 
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      {error && <p className="text-sm text-stop">{error}</p>}
 
-      <nav className="flex gap-1 self-start rounded border border-neutral-800 p-1">
+      <nav className="flex gap-1 self-start rounded border border-line p-1">
         {viewButton("characters", "Characters", characters.length)}
         {viewButton("weapons", "Weapons", weapons.length)}
         {viewButton("artifacts", "Artifacts", data?.artifacts.length ?? 0)}
@@ -159,21 +172,21 @@ export function Collection({ outputPath }: { outputPath: string }) {
       {view === "characters" && (
         <section className="min-h-0 flex-1 overflow-y-auto">
           {characters.length === 0 ? (
-            <p className="rounded border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
+            <p className="rounded border border-dashed border-line p-3 text-sm text-ink-faint">
               No characters yet — while scanning, open a character's Attributes, Constellation and Talents tabs.
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {characters.map((c) => (
-                <div key={c.key} className="rounded border border-neutral-800 bg-neutral-900/60 p-3 text-sm">
+                <div key={c.key} className="rounded border border-line bg-surface-1 p-3 text-sm">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-semibold">{spaced(c.key)}</span>
-                    <span className="shrink-0 text-neutral-500">C{c.constellation}</span>
+                    <span className="truncate font-display font-bold tracking-wide">{spaced(c.key)}</span>
+                    <span className="shrink-0 text-ink-faint">C{c.constellation}</span>
                   </div>
-                  <div className="mt-0.5 text-neutral-400">
+                  <div className="mt-0.5 text-ink-dim">
                     Lv. {c.level}/{LEVEL_CAPS[c.ascension] ?? "?"}
                   </div>
-                  <div className="mt-1 text-xs text-neutral-500">
+                  <div className="mt-1 text-xs text-ink-faint">
                     Talents {c.talent.auto} · {c.talent.skill} · {c.talent.burst}
                   </div>
                 </div>
@@ -186,7 +199,7 @@ export function Collection({ outputPath }: { outputPath: string }) {
       {view === "weapons" && (
         <section className="min-h-0 flex-1 overflow-y-auto">
           {weapons.length === 0 ? (
-            <p className="rounded border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
+            <p className="rounded border border-dashed border-line p-3 text-sm text-ink-faint">
               No weapons yet — while scanning, click through Bag → Weapons.
             </p>
           ) : (
@@ -202,14 +215,14 @@ export function Collection({ outputPath }: { outputPath: string }) {
               </thead>
               <tbody>
                 {weapons.map((w, i) => (
-                  <tr key={i} className="border-neutral-800 odd:bg-neutral-900/40">
+                  <tr key={i} className="border-line odd:bg-surface-2/40">
                     <td className={`${td} font-medium`}>{spaced(w.key)}</td>
-                    <td className={`${td} tabular-nums text-neutral-300`}>
+                    <td className={`${td} font-mono tabular-nums text-ink`}>
                       {w.level}/{LEVEL_CAPS[w.ascension] ?? "?"}
                     </td>
-                    <td className={`${td} tabular-nums text-neutral-300`}>R{w.refinement}</td>
-                    <td className={`${td} text-neutral-400`}>{w.location ? spaced(w.location) : "—"}</td>
-                    <td className={`${td} text-neutral-500`}>{w.lock ? "🔒" : ""}</td>
+                    <td className={`${td} font-mono tabular-nums text-ink`}>R{w.refinement}</td>
+                    <td className={`${td} text-ink-dim`}>{w.location ? spaced(w.location) : "—"}</td>
+                    <td className={`${td} text-ink-faint`}>{w.lock ? "🔒" : ""}</td>
                   </tr>
                 ))}
               </tbody>
@@ -226,7 +239,7 @@ export function Collection({ outputPath }: { outputPath: string }) {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search set, stat, character…"
               spellCheck={false}
-              className="w-56 rounded border border-neutral-800 bg-black/40 px-2 py-1 text-xs"
+              className="w-56 rounded border border-line bg-surface-1 px-2 py-1 text-xs"
             />
             <button onClick={() => setSlot(null)} className={chip(slot === null)}>
               All slots
@@ -236,21 +249,21 @@ export function Collection({ outputPath }: { outputPath: string }) {
                 {slotLabel(s)}
               </button>
             ))}
-            <span className="mx-1 h-4 w-px bg-neutral-800" />
+            <span className="mx-1 h-4 w-px bg-surface-2" />
             {[5, 4, 3].map((r) => (
               <button key={r} onClick={() => setRarity(rarity === r ? null : r)} className={chip(rarity === r)}>
                 {r}★
               </button>
             ))}
             {(query || slot !== null || rarity !== null) && (
-              <span className="text-xs text-neutral-500">
+              <span className="text-xs text-ink-faint">
                 {artifacts.length} of {data?.artifacts.length ?? 0}
               </span>
             )}
           </section>
           <section className="min-h-0 flex-1 overflow-y-auto">
             {artifacts.length === 0 ? (
-              <p className="rounded border border-dashed border-neutral-800 p-3 text-sm text-neutral-500">
+              <p className="rounded border border-dashed border-line p-3 text-sm text-ink-faint">
                 {data?.artifacts.length ? "Nothing matches the filters." : "No artifacts yet — while scanning, click through Bag → Artifacts."}
               </p>
             ) : (
@@ -268,24 +281,24 @@ export function Collection({ outputPath }: { outputPath: string }) {
                 </thead>
                 <tbody>
                   {artifacts.map((a, i) => (
-                    <tr key={i} className="odd:bg-neutral-900/40">
+                    <tr key={i} className="odd:bg-surface-2/40">
                       <td className={`${td} font-medium`}>
-                        <span className="mr-1.5 text-xs text-amber-300">{a.rarity}★</span>
+                        <span className={`mr-1.5 text-xs ${RARITY_COLOR[a.rarity] ?? "text-ink-faint"}`}>{a.rarity}★</span>
                         {spaced(a.setKey)}
                       </td>
-                      <td className={`${td} text-neutral-400`}>{slotLabel(a.slotKey)}</td>
-                      <td className={`${td} text-neutral-300`}>{statLabel(a.mainStatKey)}</td>
-                      <td className={`${td} tabular-nums text-neutral-300`}>+{a.level}</td>
-                      <td className={`${td} text-xs text-neutral-400`}>
+                      <td className={`${td} text-ink-dim`}>{slotLabel(a.slotKey)}</td>
+                      <td className={`${td} text-ink`}>{statLabel(a.mainStatKey)}</td>
+                      <td className={`${td} font-mono tabular-nums text-ink`}>+{a.level}</td>
+                      <td className={`${td} text-xs text-ink-dim`}>
                         {a.substats.map((s, j) => (
-                          <span key={j} className={s.unactivated ? "text-neutral-600" : undefined}>
+                          <span key={j} className={s.unactivated ? "text-ink-faint" : undefined}>
                             {j > 0 && " · "}
                             {SHORT_STAT[s.key] ?? statLabel(s.key)} {formatValue(s.key, s.value)}
                           </span>
                         ))}
                       </td>
-                      <td className={`${td} text-neutral-400`}>{a.location ? spaced(a.location) : "—"}</td>
-                      <td className={`${td} text-neutral-500`}>{a.lock ? "🔒" : ""}</td>
+                      <td className={`${td} text-ink-dim`}>{a.location ? spaced(a.location) : "—"}</td>
+                      <td className={`${td} text-ink-faint`}>{a.lock ? "🔒" : ""}</td>
                     </tr>
                   ))}
                 </tbody>
