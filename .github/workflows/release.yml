@@ -26,10 +26,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # src-tauri is its own workspace member; cache its target dir.
+      # src-tauri is a member of the root workspace, so the target dir is
+      # the repo root's — the action's default.
       - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "src-tauri -> target"
 
       - name: Install frontend dependencies
         run: npm ci

@@ -77,7 +77,7 @@ The window can float over the game (**On top**) or drop to the tray
 ```bash
 npm install
 npm run tauri dev     # develop
-npm run tauri build   # NSIS installer -> src-tauri/target/release/bundle/nsis/
+npm run tauri build   # NSIS installer -> target/release/bundle/nsis/
 ```
 
 ![Collection tab](docs/media/collection-characters.png)
