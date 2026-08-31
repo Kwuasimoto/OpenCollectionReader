@@ -137,6 +137,8 @@ export type ModelStatus = {
 export const modelsStatus = () => call<ModelStatus[]>("models_status");
 export const modelInstall = (id: string) => call<null>("model_install", { id });
 export const modelRemove = (id: string) => call<null>("model_remove", { id });
+/** Games the installer's selection page chose; consumed on first read. */
+export const preselectedGames = () => call<string[]>("preselected_games");
 
 // Collection tab
 export type Collection = {

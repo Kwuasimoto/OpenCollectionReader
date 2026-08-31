@@ -208,6 +208,37 @@ pub async fn model_install(app: AppHandle, review: State<'_, crate::review::Revi
     Ok(())
 }
 
+/// Games the installer's selection page asked for. The marker file is
+/// consumed on read, so the answer — and the auto-install it triggers —
+/// happens once per install.
+#[tauri::command]
+pub fn preselected_games(app: AppHandle) -> Result<Vec<String>, String> {
+    use tauri::Manager;
+    #[derive(Deserialize)]
+    struct Preselect {
+        games: Vec<String>,
+    }
+    let path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("preselect.json");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    let _ = std::fs::remove_file(&path);
+    let parsed: Preselect = serde_json::from_str(&text)
+        .map_err(|e| format!("preselect.json is malformed: {e}"))?;
+    // Only games this build actually has a profile for.
+    Ok(parsed
+        .games
+        .into_iter()
+        .filter(|id| spec_of(id).is_some())
+        .collect())
+}
+
 /// Deletes an installed model's files.
 #[tauri::command]
 pub fn model_remove(app: AppHandle, review: State<'_, crate::review::ReviewState>, id: String) -> Result<(), String> {

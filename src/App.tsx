@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -14,7 +15,9 @@ import { Backdrop } from "./Backdrop";
 import {
   defaultOutputPath,
   logPath,
+  modelInstall,
   modelsStatus,
+  preselectedGames,
   logTest,
   pipelineRunning,
   pipelineStart,
@@ -75,10 +78,43 @@ export default function App() {
   /** null while unknown; false means no line model is installed yet, so
    *  scanning cannot start. */
   const [modelReady, setModelReady] = useState<boolean | null>(null);
+  /** Set while a model chosen in the installer is being downloaded. */
+  const [autoInstall, setAutoInstall] = useState<{ name: string; pct: number | null; error?: string } | null>(null);
 
   const checkModels = async () => {
     const r = await modelsStatus();
     if (r.success) setModelReady(r.data.some((m) => m.installed));
+  };
+
+  /** The installer's game-selection page leaves a marker; install those
+   *  models now so the first launch needs no Models-tab detour. */
+  const runPreselected = async () => {
+    const pre = await preselectedGames();
+    if (!pre.success || pre.data.length === 0) return;
+    const status = await modelsStatus();
+    const nameOf = (id: string) =>
+      (status.success && status.data.find((m) => m.id === id)?.name) || id;
+    const unlisten = await listen<{ id: string; received: number; total: number }>(
+      "model-progress",
+      (e) => {
+        const pct = e.payload.total > 0 ? Math.round((e.payload.received / e.payload.total) * 100) : null;
+        setAutoInstall((cur) => (cur ? { ...cur, pct } : cur));
+      },
+    );
+    try {
+      for (const id of pre.data) {
+        setAutoInstall({ name: nameOf(id), pct: null });
+        const r = await modelInstall(id);
+        if (!r.success) {
+          setAutoInstall({ name: nameOf(id), pct: null, error: r.error });
+          return;
+        }
+        await checkModels();
+      }
+      setAutoInstall(null);
+    } finally {
+      unlisten();
+    }
   };
 
   useEffect(() => {
@@ -87,7 +123,7 @@ export default function App() {
     else void defaultOutputPath().then((r) => r.success && setOutputPath(r.data));
     void logPath().then((r) => setLogFile(r.success ? r.data : ""));
     void pipelineRunning().then((r) => r.success && setRunning(r.data));
-    void checkModels();
+    void checkModels().then(runPreselected);
 
     const handle = (e: PipelineEvent) => {
       if (["artifact-logged", "duplicate", "weapon-logged", "weapon-duplicate", "character-logged"].includes(e.type)) {
@@ -309,7 +345,25 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              modelReady === false ? (
+              autoInstall ? (
+                <div className="border border-accent/40 bg-accent/5 p-3 text-sm">
+                  <span className="font-display text-[10px] font-semibold tracking-[0.18em] text-accent uppercase">
+                    {autoInstall.error ? "Model install failed" : "Setting up"}
+                  </span>
+                  {autoInstall.error ? (
+                    <p className="mt-1 text-ink-dim">
+                      {autoInstall.error}{" "}
+                      <button className="text-accent underline underline-offset-2" onClick={() => setTab("models")}>
+                        Retry from the Models tab
+                      </button>
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-ink-dim">
+                      Downloading the {autoInstall.name} model{autoInstall.pct !== null ? ` — ${autoInstall.pct}%` : "…"}
+                    </p>
+                  )}
+                </div>
+              ) : modelReady === false ? (
                 <div className="border border-accent/40 bg-accent/5 p-3 text-sm">
                   <span className="font-display text-[10px] font-semibold tracking-[0.18em] text-accent uppercase">
                     No line model installed

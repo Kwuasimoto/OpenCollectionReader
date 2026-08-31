@@ -61,6 +61,7 @@ pub fn run() {
             models::models_status,
             models::model_install,
             models::model_remove,
+            models::preselected_games,
         ])
         .setup(|app| {
             use tauri::Manager;
