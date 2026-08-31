@@ -15,23 +15,25 @@ use ocr_core::{GENSHIN, Kind, character, parse, vocab, weapon};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 #[derive(Default)]
 pub struct ReviewState(Mutex<Option<Box<dyn TextRecognizer + Send + Sync>>>);
 
-fn recognizer<'a>(state: &'a ReviewState) -> Result<MutexGuard<'a, Option<Box<dyn TextRecognizer + Send + Sync>>>, String> {
+fn recognizer<'a>(
+    state: &'a ReviewState,
+    app: &AppHandle,
+) -> Result<MutexGuard<'a, Option<Box<dyn TextRecognizer + Send + Sync>>>, String> {
     let mut slot = state.0.lock().unwrap_or_else(|p| p.into_inner());
     if slot.is_none() {
-        *slot = Some(build_recognizer(&GENSHIN).map_err(|e| e.to_string())?);
+        let models = crate::pipeline::models_path(app)?;
+        *slot = Some(build_recognizer(&GENSHIN, &models).map_err(|e| e.to_string())?);
     }
     Ok(slot)
 }
 
 fn samples_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("samples");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-    Ok(dir)
+    crate::pipeline::samples_path(app)
 }
 
 /// One line of `labels.jsonl`. `negative` marks a panel that is neither an
@@ -189,7 +191,7 @@ pub fn sample_draft(app: AppHandle, state: State<'_, ReviewState>, id: String) -
     let path = dir.join(format!("{id}.png"));
     let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let panel = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
-    let guard = recognizer(&state)?;
+    let guard = recognizer(&state, &app)?;
     let rec = guard.as_ref().expect("recognizer built above");
     let label = read_labels(&dir).into_iter().find(|l| l.id == id);
     let image = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));

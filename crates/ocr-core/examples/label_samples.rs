@@ -13,7 +13,7 @@ use std::io::Write;
 
 fn main() {
     let dir = std::path::Path::new("fixtures/samples");
-    let ocr = build_recognizer(&GENSHIN).expect("a recognizer");
+    let ocr = build_recognizer(&GENSHIN, &ocr_core::ocr::dev_models_dir()).expect("a recognizer");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .expect("fixtures/samples")
         .filter_map(Result::ok)

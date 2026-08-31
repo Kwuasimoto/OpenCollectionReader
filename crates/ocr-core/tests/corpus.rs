@@ -44,11 +44,12 @@ fn corpus_accuracy() {
         "windows" => Box::new(ocr_core::ocr::WindowsOcr::new().expect("Windows OCR")),
         #[cfg(feature = "crnn")]
         "crnn" => {
-            if GENSHIN.model.is_empty() {
-                eprintln!("skipping: no trained model for {} yet", GENSHIN.name);
+            let dir = ocr_core::ocr::dev_models_dir();
+            if !GENSHIN.model.is_installed(&dir) {
+                eprintln!("skipping: no model for {} in {}", GENSHIN.name, dir.display());
                 return;
             }
-            Box::new(ocr_core::crnn::CrnnRecognizer::from_profile(&GENSHIN).expect("line model"))
+            Box::new(ocr_core::crnn::CrnnRecognizer::from_spec(&GENSHIN.model, &dir).expect("line model"))
         }
         other => panic!("unknown OCR_ENGINE {other:?} (or its feature is not compiled in)"),
     };

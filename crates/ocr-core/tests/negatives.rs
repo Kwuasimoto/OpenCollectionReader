@@ -9,7 +9,7 @@ use ocr_core::profile::ParseError;
 
 #[test]
 fn non_artifact_panels_are_skipped() {
-    let recognizer = build_recognizer(&GENSHIN).expect("recognizer");
+    let recognizer = build_recognizer(&GENSHIN, &ocr_core::ocr::dev_models_dir()).expect("recognizer");
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/negatives");
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).expect("fixtures/negatives") {

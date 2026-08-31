@@ -6,6 +6,7 @@ use crate::layout::{Rect, Region};
 use crate::model::{Artifact, Weapon};
 use crate::ocr::{CharacterText, PanelText, WeaponText};
 use image::RgbaImage;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq)]
@@ -446,6 +447,42 @@ impl Regions {
     }
 }
 
+/// A trained line model. Models are downloaded on demand instead of being
+/// compiled into the binary, so a user only stores the games they scan —
+/// with a hundred profiles, bundling would ship ninety-nine unused models.
+/// Every field is `&'static`, so a profile stays usable as a `static`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelSpec {
+    /// Stable id: the catalogue key and the install/remove handle.
+    pub id: &'static str,
+    /// Revision of the trained weights. A retrain ships a new revision
+    /// without an app release.
+    pub revision: u32,
+    /// File names inside the models directory.
+    pub onnx: &'static str,
+    pub charset: &'static str,
+    /// SHA-256 of the ONNX file, verified after every download.
+    pub sha256: &'static str,
+    /// Size of the ONNX file, so the UI can show it before downloading.
+    pub bytes: u64,
+}
+
+impl ModelSpec {
+    pub fn onnx_path(&self, dir: &Path) -> PathBuf {
+        dir.join(self.onnx)
+    }
+
+    pub fn charset_path(&self, dir: &Path) -> PathBuf {
+        dir.join(self.charset)
+    }
+
+    /// Both files present. Content is verified when the model is installed,
+    /// and again by the recognizer when it fails to load.
+    pub fn is_installed(&self, dir: &Path) -> bool {
+        self.onnx_path(dir).is_file() && self.charset_path(dir).is_file()
+    }
+}
+
 pub struct GameProfile {
     pub name: &'static str,
     /// Substring of the game window's title.
@@ -460,10 +497,8 @@ pub struct GameProfile {
     pub is_item: fn(&Regions, &RgbaImage) -> bool,
     pub weapon_regions: WeaponRegions,
     pub character: CharacterScreen,
-    /// ONNX line-reading model trained on this game's font. Empty until trained.
-    pub model: &'static [u8],
-    /// Model output classes after the CTC blank, one character per line.
-    pub charset: &'static str,
+    /// The trained line model, installed on demand rather than compiled in.
+    pub model: ModelSpec,
     pub parse: ParseFn,
     pub parse_weapon: WeaponParseFn,
     pub read_character: CharacterReadFn,

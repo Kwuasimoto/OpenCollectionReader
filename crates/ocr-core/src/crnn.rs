@@ -6,7 +6,8 @@
 
 use crate::layout::{Ground, Region};
 use crate::ocr::{OcrError, Recognized, TextRecognizer};
-use crate::profile::GameProfile;
+use crate::profile::ModelSpec;
+use std::path::Path;
 use image::{GrayImage, RgbaImage, imageops};
 use std::sync::Arc;
 use tract_onnx::prelude::*;
@@ -22,11 +23,19 @@ pub struct CrnnRecognizer {
 }
 
 impl CrnnRecognizer {
-    pub fn from_profile(profile: &GameProfile) -> Result<Self, OcrError> {
-        if profile.model.is_empty() {
-            return Err(OcrError::ModelUnavailable(profile.name));
-        }
-        Self::new(profile.model, profile.charset)
+    /// Loads a model installed in `dir`. A missing file is reported as
+    /// [`OcrError::ModelNotInstalled`] so the UI can offer to fetch it;
+    /// a corrupt one falls through to [`OcrError::BadModel`].
+    pub fn from_spec(spec: &ModelSpec, dir: &Path) -> Result<Self, OcrError> {
+        let missing = |path: &Path| OcrError::ModelNotInstalled {
+            id: spec.id,
+            path: path.display().to_string(),
+        };
+        let onnx = spec.onnx_path(dir);
+        let charset = spec.charset_path(dir);
+        let model_bytes = std::fs::read(&onnx).map_err(|_| missing(&onnx))?;
+        let charset_text = std::fs::read_to_string(&charset).map_err(|_| missing(&charset))?;
+        Self::new(&model_bytes, &charset_text)
     }
 
     pub fn new(model: &[u8], charset: &str) -> Result<Self, OcrError> {

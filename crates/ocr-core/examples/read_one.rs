@@ -11,7 +11,7 @@ use ocr_core::ocr::{TextRecognizer, crop, read_character_screen, read_panel, rea
 use ocr_core::profile::Kind;
 
 fn main() {
-    let crnn = CrnnRecognizer::from_profile(&GENSHIN).expect("line model");
+    let crnn = CrnnRecognizer::from_spec(&GENSHIN.model, &ocr_core::ocr::dev_models_dir()).expect("line model");
     let recognizer: &(dyn TextRecognizer + Sync) = &crnn;
     // Characters the model was unsure about in a single-line region.
     let hesitations = |region: Region, panel: &image::RgbaImage| -> String {

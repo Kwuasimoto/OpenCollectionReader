@@ -65,6 +65,9 @@ pub struct Config {
     /// When set, every panel the detector emits is saved here as
     /// `NNN.png` — parsed or not — to build a training corpus.
     pub samples_dir: Option<PathBuf>,
+    /// Where installed line models live; the model is read from here when
+    /// the pipeline starts.
+    pub models_dir: PathBuf,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -207,7 +210,7 @@ pub fn start(
             let init = || -> Result<(Front, Reader, mpsc::Receiver<Job>), PipelineError> {
                 let store = Store::load(cfg.input.as_deref().unwrap_or(&cfg.output))?;
                 log::info!("store has {} artifacts", store.len());
-                let recognizer = ocr::build_recognizer(profile)?;
+                let recognizer = ocr::build_recognizer(profile, &cfg.models_dir)?;
                 let sample_count = cfg.samples_dir.as_deref().map_or(0, highest_sample_id);
                 if let Some(dir) = &cfg.samples_dir {
                     log::info!("recording panels to {} (continuing after #{sample_count})", dir.display());

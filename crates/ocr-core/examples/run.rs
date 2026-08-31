@@ -31,7 +31,13 @@ fn main() {
     log::set_logger(&StderrLogger).expect("logger");
     log::set_max_level(log::LevelFilter::Debug);
 
-    let cfg = Config { output, input: None, rejects_dir: PathBuf::from("rejects"), samples_dir: None };
+    let cfg = Config {
+        output,
+        input: None,
+        rejects_dir: PathBuf::from("rejects"),
+        samples_dir: None,
+        models_dir: ocr_core::ocr::dev_models_dir(),
+    };
     let handle = match start(&GENSHIN, cfg, |event: Event| println!("EVENT {}", serde_json::to_string(&event).unwrap())) {
         Ok(handle) => {
             println!("store already holds {} artifacts", handle.initial_count());

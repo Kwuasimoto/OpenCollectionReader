@@ -16,7 +16,9 @@ fn lock(state: &PipelineState) -> MutexGuard<'_, Option<Handle>> {
     state.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn data_subdir(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+/// A writable subdirectory of the app's data dir, created on demand.
+/// Shared with the review and models commands.
+pub(crate) fn data_subdir(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join(name);
     std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     Ok(dir)
@@ -26,8 +28,14 @@ fn rejects_path(app: &AppHandle) -> Result<PathBuf, String> {
     data_subdir(app, "rejects")
 }
 
-fn samples_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn samples_path(app: &AppHandle) -> Result<PathBuf, String> {
     data_subdir(app, "samples")
+}
+
+/// Where installed line models live. Models are downloaded here rather
+/// than shipped in the binary, so a user only stores the games they scan.
+pub(crate) fn models_path(app: &AppHandle) -> Result<PathBuf, String> {
+    data_subdir(app, "models")
 }
 
 /// Starts watching. Returns how many artifacts the output file already holds.
@@ -48,6 +56,7 @@ pub fn pipeline_start(
         input: input.map(PathBuf::from),
         rejects_dir: rejects_path(&app)?,
         samples_dir: if record_samples { Some(samples_path(&app)?) } else { None },
+        models_dir: models_path(&app)?,
     };
     log::info!("starting pipeline, output {}", cfg.output.display());
     let emitter = app.clone();

@@ -1,15 +1,20 @@
 //! Reading the panel: which regions to read, in what order, and with which
 //! engine. The engine is a [`TextRecognizer`] chosen from the game profile.
 
-use crate::layout::{Ground, Region};
+#[cfg(feature = "windows-ocr")]
+use crate::layout::Ground;
+use crate::layout::Region;
 use crate::profile::{GameProfile, Regions};
 use image::{Rgba, RgbaImage, imageops};
+use std::path::Path;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum OcrError {
-    #[error("no recognizer available for {0}: the model has not been trained and no fallback engine is compiled in")]
+    #[error("no recognizer available for {0}: no line-reading engine is compiled in")]
     ModelUnavailable(&'static str),
+    #[error("the {id} model is not installed — install it on the Models tab (looked for {path})")]
+    ModelNotInstalled { id: &'static str, path: String },
     #[error("line model failed to load: {0}")]
     BadModel(String),
     #[error("Windows OCR engine unavailable (is an English language pack installed?): {0}")]
@@ -66,21 +71,35 @@ pub trait TextRecognizer {
     fn recognize_with_confidence(&self, region: Region, crop: &RgbaImage) -> Result<Recognized, OcrError>;
 }
 
-/// The recognizer the profile asks for: the game's line model when it has
-/// been trained, otherwise Windows OCR when that engine is compiled in.
-/// `Sync` because the panel readers fan regions out across threads.
-pub fn build_recognizer(profile: &GameProfile) -> Result<Box<dyn TextRecognizer + Send + Sync>, OcrError> {
+/// The game's line model, loaded from `models_dir`. `Sync` because the
+/// panel readers fan regions out across threads.
+///
+/// There is deliberately no fallback engine: Windows OCR reads 13% of the
+/// corpus against this model's 100%, so silently substituting it for a
+/// missing download would quietly destroy accuracy. A missing model is an
+/// error the UI can act on.
+pub fn build_recognizer(
+    profile: &GameProfile,
+    models_dir: &Path,
+) -> Result<Box<dyn TextRecognizer + Send + Sync>, OcrError> {
     #[cfg(feature = "crnn")]
-    if !profile.model.is_empty() {
-        return Ok(Box::new(crate::crnn::CrnnRecognizer::from_profile(profile)?));
-    }
-    #[cfg(feature = "windows-ocr")]
     {
-        log::warn!("{}: no trained line model; falling back to Windows OCR", profile.name);
-        return Ok(Box::new(WindowsOcr::new()?));
+        return Ok(Box::new(crate::crnn::CrnnRecognizer::from_spec(&profile.model, models_dir)?));
     }
-    #[allow(unreachable_code)]
-    Err(OcrError::ModelUnavailable(profile.name))
+    #[cfg(not(feature = "crnn"))]
+    {
+        let _ = models_dir;
+        Err(OcrError::ModelUnavailable(profile.name))
+    }
+}
+
+/// Where a development build finds models: `$OCR_MODELS_DIR`, else the
+/// repo's `models/` directory. Tests and examples use this; the app uses
+/// its own app-data models directory, which the user installs into.
+pub fn dev_models_dir() -> std::path::PathBuf {
+    std::env::var_os("OCR_MODELS_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models"))
 }
 
 /// Raw strings from each panel region, trimmed, before any parsing.

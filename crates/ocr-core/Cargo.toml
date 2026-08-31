@@ -6,10 +6,10 @@ edition.workspace = true
 publish = false
 
 [features]
-default = ["crnn", "windows-ocr"]
+default = ["crnn"]
 # The per-game line-reading model (tract runtime).
 crnn = ["dep:tract-onnx"]
-# Windows.Media.Ocr: harness baseline and fallback until a model is trained.
+# Windows.Media.Ocr: harness baseline only (OCR_ENGINE=windows), opt-in.
 windows-ocr = ["dep:windows"]
 
 [dependencies]

@@ -10,7 +10,7 @@ pub mod weapon;
 
 use crate::layout::{Font, Ground, Rect, Region};
 use image::RgbaImage;
-use crate::profile::{CharacterScreen, GameProfile, Kind, Regions, Tab, WeaponRegions};
+use crate::profile::{CharacterScreen, GameProfile, Kind, ModelSpec, Regions, Tab, WeaponRegions};
 
 /// Artifact slots and weapon types never collide, so the second header
 /// line alone says which parser owns the panel.
@@ -112,9 +112,16 @@ pub static GENSHIN: GameProfile = GameProfile {
         lock: Rect::new(430, 303, 40, 42),
         equipped: region(80, 795, 400, 44, Ground::Body, Font::Equipped),
     },
-    // Produced by training/train.py (see training/README.md).
-    model: include_bytes!("../../../../../models/genshin.onnx"),
-    charset: include_str!("../../../../../models/genshin.charset.txt"),
+    // Produced by training/train.py (see training/README.md). Installed
+    // from the release assets at runtime, not compiled in.
+    model: ModelSpec {
+        id: "genshin",
+        revision: 4,
+        onnx: "genshin.onnx",
+        charset: "genshin.charset.txt",
+        sha256: "1e2a79414741ee65fa5eda974dd26389eb575f0a2e821dccad432680d18a2e7e",
+        bytes: 2_749_543,
+    },
     // Character screen, measured on fixtures/screens/character-*.png. The
     // composite stacks the element badge (35,10)-(125,90), the tab strip
     // (100,130)-(480,460) and the right column (1440,120)-(1810,900):
