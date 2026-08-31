@@ -11,3 +11,5 @@ fixtures/samples/drafts.jsonl
 training/data/
 training/.venv/
 training/*.pt
+__pycache__/
+*.pyc
