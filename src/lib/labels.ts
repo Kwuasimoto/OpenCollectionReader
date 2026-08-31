@@ -42,3 +42,12 @@ export const spaced = (key: string): string => key.replace(/([a-z])([A-Z])/g, "$
 
 /** Level cap per ascension phase — badges and screens show `level/cap`. */
 export const LEVEL_CAPS = [20, 40, 50, 60, 70, 80, 90];
+
+/** Slot marker glyphs (monochrome text presentation). */
+export const SLOT_GLYPHS: Record<string, string> = {
+  flower: "✿",
+  plume: "❧",
+  sands: "⧗",
+  goblet: "⚗︎",
+  circlet: "♛",
+};

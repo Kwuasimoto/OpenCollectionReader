@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { collectionLoad, type Collection as Data } from "./lib/commands";
 import { onPipelineEvent } from "./lib/events";
-import { LEVEL_CAPS, formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
+import { LEVEL_CAPS, SLOT_GLYPHS, formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
+import { Gauge, Pips } from "./Meter";
 
 const SLOTS = ["flower", "plume", "sands", "goblet", "circlet"];
 
@@ -180,14 +181,19 @@ export function Collection({ outputPath }: { outputPath: string }) {
               {characters.map((c) => (
                 <div key={c.key} className="rounded border border-line bg-surface-1 p-3 text-sm">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-display font-bold tracking-wide">{spaced(c.key)}</span>
-                    <span className="shrink-0 text-ink-faint">C{c.constellation}</span>
+                    <span className="name-fade truncate font-display font-bold tracking-wide">{spaced(c.key)}</span>
+                    <span className="flex shrink-0 items-center gap-1.5 text-ink-faint">C{c.constellation} <Pips filled={c.constellation} total={6} /></span>
                   </div>
                   <div className="mt-0.5 text-ink-dim">
                     Lv. {c.level}/{LEVEL_CAPS[c.ascension] ?? "?"}
                   </div>
                   <div className="mt-1 text-xs text-ink-faint">
                     Talents {c.talent.auto} · {c.talent.skill} · {c.talent.burst}
+                  </div>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <Gauge value={c.talent.auto} max={10} />
+                    <Gauge value={c.talent.skill} max={10} />
+                    <Gauge value={c.talent.burst} max={10} />
                   </div>
                 </div>
               ))}
@@ -220,9 +226,9 @@ export function Collection({ outputPath }: { outputPath: string }) {
                     <td className={`${td} font-mono tabular-nums text-ink`}>
                       {w.level}/{LEVEL_CAPS[w.ascension] ?? "?"}
                     </td>
-                    <td className={`${td} font-mono tabular-nums text-ink`}>R{w.refinement}</td>
+                    <td className={`${td} font-mono tabular-nums text-ink`}>R{w.refinement} <Pips filled={w.refinement} total={5} tone="accent2" /></td>
                     <td className={`${td} text-ink-dim`}>{w.location ? spaced(w.location) : "—"}</td>
-                    <td className={`${td} text-ink-faint`}>{w.lock ? "🔒" : ""}</td>
+                    <td className={`${td} text-ink-faint`}>{w.lock ? <span className="inline-block opacity-60 [filter:grayscale(1)]">🔒</span> : ""}</td>
                   </tr>
                 ))}
               </tbody>
@@ -286,7 +292,7 @@ export function Collection({ outputPath }: { outputPath: string }) {
                         <span className={`mr-1.5 text-xs ${RARITY_COLOR[a.rarity] ?? "text-ink-faint"}`}>{a.rarity}★</span>
                         {spaced(a.setKey)}
                       </td>
-                      <td className={`${td} text-ink-dim`}>{slotLabel(a.slotKey)}</td>
+                      <td className={`${td} text-ink-dim`}><span className="text-ink-faint">{SLOT_GLYPHS[a.slotKey] ?? ""}</span> {slotLabel(a.slotKey)}</td>
                       <td className={`${td} text-ink`}>{statLabel(a.mainStatKey)}</td>
                       <td className={`${td} font-mono tabular-nums text-ink`}>+{a.level}</td>
                       <td className={`${td} text-xs text-ink-dim`}>
@@ -298,7 +304,7 @@ export function Collection({ outputPath }: { outputPath: string }) {
                         ))}
                       </td>
                       <td className={`${td} text-ink-dim`}>{a.location ? spaced(a.location) : "—"}</td>
-                      <td className={`${td} text-ink-faint`}>{a.lock ? "🔒" : ""}</td>
+                      <td className={`${td} text-ink-faint`}>{a.lock ? <span className="inline-block opacity-60 [filter:grayscale(1)]">🔒</span> : ""}</td>
                     </tr>
                   ))}
                 </tbody>

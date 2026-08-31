@@ -1,5 +1,5 @@
 import type { Artifact } from "./lib/events";
-import { formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
+import { SLOT_GLYPHS, formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
 
 const RARITY_COLOR: Record<number, string> = { 5: "text-rarity-5", 4: "text-rarity-4", 3: "text-rarity-3" };
 
@@ -17,7 +17,8 @@ export function ArtifactCard({ name, artifact: a, note }: Props) {
       <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3">
         <h3 className="truncate font-display text-lg font-bold tracking-wide">{name}</h3>
         <span className="text-ink-dim">
-          <span className={RARITY_COLOR[a.rarity] ?? "text-ink-dim"}>{"★".repeat(a.rarity)}</span> · {slotLabel(a.slotKey)} · +{a.level}
+          <span className={RARITY_COLOR[a.rarity] ?? "text-ink-dim"}>{"★".repeat(a.rarity)}</span> ·{" "}
+          <span className="text-ink-faint">{SLOT_GLYPHS[a.slotKey] ?? ""}</span> {slotLabel(a.slotKey)} · +{a.level}
         </span>
       </div>
       <div className="mt-1.5 font-mono text-[13px] text-ink">

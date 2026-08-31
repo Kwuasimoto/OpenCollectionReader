@@ -100,6 +100,15 @@
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--color-surface-0); color: var(--color-ink); }
 
+/* Character names: the accent fades left-to-right and merges into the
+   ink (fade + merge). */
+.name-fade {
+  background: linear-gradient(90deg, var(--color-accent) 0%, var(--color-ink) 55%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 /* Scrollbars: no track, a slim rounded accent thumb (WebView2 is
    Chromium, so the webkit pseudos are the reliable channel). */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

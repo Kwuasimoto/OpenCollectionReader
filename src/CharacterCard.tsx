@@ -1,5 +1,6 @@
 import type { Character } from "./lib/commands";
 import { LEVEL_CAPS, spaced } from "./lib/labels";
+import { Gauge, Pips } from "./Meter";
 
 type Props =
   | { name: string; character: Character; progress?: undefined }
@@ -23,14 +24,22 @@ export function CharacterCard(props: Props) {
           <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-faint">{spaced(c.key)}</span>
         </div>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3">
-          <h3 className="truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
+          <h3 className="name-fade truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
           <span className="font-mono text-[13px] text-ink-dim tabular-nums">
             Lv. <span className="text-ink">{c.level}</span>/{LEVEL_CAPS[c.ascension] ?? "?"} · C<span className="text-ink">{c.constellation}</span>
+          </span>
+          <span className="self-center">
+            <Pips filled={c.constellation} total={6} />
           </span>
         </div>
         <div className="mt-1.5 font-mono text-xs text-ink-dim tabular-nums">
           Talents <span className="text-ink">{c.talent.auto}</span> · <span className="text-ink">{c.talent.skill}</span> ·{" "}
           <span className="text-ink">{c.talent.burst}</span>
+        </div>
+        <div className="mt-1 flex gap-1.5">
+          <Gauge value={c.talent.auto} max={10} />
+          <Gauge value={c.talent.skill} max={10} />
+          <Gauge value={c.talent.burst} max={10} />
         </div>
       </div>
     );
@@ -44,7 +53,7 @@ export function CharacterCard(props: Props) {
         </span>
         <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-faint">{spaced(p.key)}</span>
       </div>
-      <h3 className="mt-0.5 truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
+      <h3 className="name-fade mt-0.5 truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
       <div className="mt-1.5 flex gap-4">
         {tick(p.attributes, "Attributes")}
         {tick(p.constellation, "Constellation")}

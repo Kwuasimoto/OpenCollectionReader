@@ -1,5 +1,6 @@
 import type { Weapon } from "./lib/commands";
 import { LEVEL_CAPS, spaced } from "./lib/labels";
+import { Pips } from "./Meter";
 
 type Props = { name: string; weapon: Weapon; note?: string };
 
@@ -16,6 +17,9 @@ export function WeaponCard({ name, weapon: w, note }: Props) {
         <h3 className="truncate font-display text-lg font-bold tracking-wide">{name}</h3>
         <span className="font-mono text-[13px] text-ink-dim tabular-nums">
           Lv. <span className="text-ink">{w.level}</span>/{LEVEL_CAPS[w.ascension] ?? "?"} · R<span className="text-ink">{w.refinement}</span>
+        </span>
+        <span className="self-center">
+          <Pips filled={w.refinement} total={5} tone="accent2" />
         </span>
       </div>
       <div className="mt-1.5 text-xs text-ink-dim">
