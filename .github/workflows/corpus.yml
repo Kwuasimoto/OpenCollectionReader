@@ -1,0 +1,26 @@
+name: corpus
+
+# The 495/495 accuracy harness. The corpus and model live in the
+# OpenCollectionReader-data repo, so this fetches them first — which is why
+# it is dispatch-only rather than a push gate: the inputs are frozen between
+# retrains. Run it after a retrain or before cutting a release.
+on:
+  workflow_dispatch:
+
+jobs:
+  corpus:
+    # ocr-core depends on the windows crates; this cannot run on Linux.
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+
+      - name: Fetch the Genshin corpus and model
+        run: python scripts/fetch-data.py genshin
+
+      - name: Replay every labeled panel through the pipeline
+        run: cargo test -p ocr-core --test corpus -- --nocapture

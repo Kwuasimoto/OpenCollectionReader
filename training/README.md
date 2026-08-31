@@ -6,6 +6,15 @@ exported ONNX file in-process with `tract`.
 
 ## Data
 
+The existing corpus lives in the
+[OpenCollectionReader-data](https://github.com/Kwuasimoto/OpenCollectionReader-data)
+repo, not in this one — a bare clone only carries a few exemplar panels.
+Start by pulling it (SHA-verified, into `fixtures/samples/` and `models/`):
+
+```
+python scripts/fetch-data.py genshin
+```
+
 Collect panels in the app: tick **Record panels for training** on the Scan
 tab, press Start and click through your artifacts, weapons, or a character's
 Attributes / Constellation / Talents tabs. Then label them on the
@@ -46,8 +55,23 @@ python -u train.py --split all   # ship: train on everything
 ```
 
 Outputs `models/genshin.onnx` and `models/genshin.charset.txt` at the repo
-root; the Genshin profile embeds both. Then measure the whole pipeline:
+root, where the tests and dev app pick them up. Then measure the whole
+pipeline:
 
 ```
 cargo test -p ocr-core --test corpus -- --nocapture
 ```
+
+## Publish
+
+Users get models through the app's Models tab, which reads the data repo's
+catalogue — so a retrain ships without an app release:
+
+```
+python scripts/pack-corpus.py genshin   # corpus zip + catalogue snippet
+```
+
+Upload the zip and the two model files as `genshin-corpus-vN` /
+`genshin-model-rN` releases in OpenCollectionReader-data, update its
+`catalogue.json` with the printed bytes + sha256, and bump `revision` in
+`crates/ocr-core/src/games/genshin/mod.rs` in the next app release.

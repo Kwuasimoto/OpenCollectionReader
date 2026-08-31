@@ -2,9 +2,9 @@ name: release
 
 # Push a version tag to cut a release:
 #   git tag -a v0.1.0 -m "..." && git push origin v0.1.0
-# The job builds the NSIS installer on Windows, publishes it to a GitHub
-# Release, and uploads the line models alongside it so the in-app model
-# catalogue (models.json) can fetch them.
+# The job builds the NSIS installer on Windows and publishes it to a GitHub
+# Release. Models are not part of an app release — the app installs them from
+# the OpenCollectionReader-data repo's catalogue.
 on:
   push:
     tags: ["v*"]
@@ -56,9 +56,3 @@ jobs:
             install the game model you need; only what you install is stored.
           releaseDraft: false
           prerelease: false
-
-      # The catalogue in models.json points at these assets.
-      - name: Attach line models to the release
-        run: gh release upload ${{ github.ref_name }} models/genshin.onnx models/genshin.charset.txt models.json --clobber
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

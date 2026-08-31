@@ -80,6 +80,16 @@ npm run tauri dev     # develop
 npm run tauri build   # NSIS installer -> target/release/bundle/nsis/
 ```
 
+A bare clone builds the app and passes every unit test. The labeled corpus
+and trained models are bulk data and live in
+[OpenCollectionReader-data](https://github.com/Kwuasimoto/OpenCollectionReader-data) —
+pull a game's worth only when you want the accuracy harness or training:
+
+```bash
+python scripts/fetch-data.py genshin                  # corpus + model, SHA-verified
+cargo test -p ocr-core --test corpus -- --nocapture   # replay all 495 panels
+```
+
 ![Collection tab](docs/media/collection-characters.png)
 
 ---
@@ -128,9 +138,10 @@ kerned pairs never have to be cut apart.
 
 **Models are installed, not bundled.** A profile per game means bundling would
 ship every game's weights to every user; instead the app fetches only the
-models you ask for, verifies each against the SHA-256 in
-[`models.json`](models.json), and stores them in its data folder. That is the
-app's only network access, and it happens only when you press Install.
+models you ask for, verifies each against the SHA-256 published in the
+[data repo's catalogue](https://github.com/Kwuasimoto/OpenCollectionReader-data),
+and stores them in its data folder. That is the app's only network access,
+and it happens only when you press Install.
 
 | | |
 |---|---|
@@ -202,12 +213,19 @@ see **[training/README.md](training/README.md)**.
 ```bash
 # 1. record        → Scan tab, tick "Record panels for training"
 # 2. label         → Review tab (the model pre-fills, you correct)
+python scripts/fetch-data.py genshin                 # 0. pull the existing corpus + model
 python scripts/adopt-samples.py                      # 3. adopt into fixtures/samples
 cargo run -p ocr-core --example export_lines         # 4. export training lines
 python training/train.py --split even                # 5. honest number (train even ids, validate odd)
 python training/train.py --split all                 #    ship: train on everything
 cargo test -p ocr-core --test corpus -- --nocapture  # 6. measure the pipeline
+python scripts/pack-corpus.py genshin                # 7. publish: zip + catalogue snippet
 ```
+
+Grown corpora and retrained models are published as
+[OpenCollectionReader-data](https://github.com/Kwuasimoto/OpenCollectionReader-data)
+releases — the app and `fetch-data.py` read its catalogue, so shipping a
+better model never needs an app release.
 
 ![Review and log](docs/media/log.png)
 
@@ -228,7 +246,7 @@ crates/ocr-core/          the engine — game-agnostic
 src/                      React UI — Scan · Collection · Review · Log
 src-tauri/                Tauri shell, tray, window chrome
 training/                 dataset, model, train.py, plot.py, per-run metrics
-fixtures/samples/         the 495-panel labeled corpus + labels.jsonl
+fixtures/samples/         labels.jsonl + exemplar panels (full corpus: the data repo)
 scripts/                  adopt samples, generate rarity tables, icon, CDP helpers
 ```
 

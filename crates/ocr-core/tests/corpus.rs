@@ -46,7 +46,11 @@ fn corpus_accuracy() {
         "crnn" => {
             let dir = ocr_core::ocr::dev_models_dir();
             if !GENSHIN.model.is_installed(&dir) {
-                eprintln!("skipping: no model for {} in {}", GENSHIN.name, dir.display());
+                eprintln!(
+                    "skipping: no model for {} in {} — run: python scripts/fetch-data.py genshin",
+                    GENSHIN.name,
+                    dir.display()
+                );
                 return;
             }
             Box::new(ocr_core::crnn::CrnnRecognizer::from_spec(&GENSHIN.model, &dir).expect("line model"))

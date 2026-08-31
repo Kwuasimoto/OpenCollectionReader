@@ -9,7 +9,15 @@ use ocr_core::profile::ParseError;
 
 #[test]
 fn non_artifact_panels_are_skipped() {
-    let recognizer = build_recognizer(&GENSHIN, &ocr_core::ocr::dev_models_dir()).expect("recognizer");
+    let models = ocr_core::ocr::dev_models_dir();
+    if !GENSHIN.model.is_installed(&models) {
+        eprintln!(
+            "skipping: no model in {} — run: python scripts/fetch-data.py genshin",
+            models.display()
+        );
+        return;
+    }
+    let recognizer = build_recognizer(&GENSHIN, &models).expect("recognizer");
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/negatives");
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).expect("fixtures/negatives") {

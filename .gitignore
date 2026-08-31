@@ -13,3 +13,15 @@ training/.venv/
 training/*.pt
 __pycache__/
 *.pyc
+
+# Bulk data lives in OpenCollectionReader-data (python scripts/fetch-data.py genshin)
+# — only the exemplar panels below and labels.jsonl are tracked.
+fixtures/samples/*.png
+!fixtures/samples/028.png
+!fixtures/samples/076.png
+!fixtures/samples/371.png
+!fixtures/samples/405.png
+!fixtures/samples/406.png
+!fixtures/samples/407.png
+models/*.onnx
+models/*.charset.txt
