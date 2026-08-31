@@ -26,7 +26,7 @@ export function CharacterCard(props: Props) {
           <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-faint">{spaced(c.key)}</span>
         </div>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3">
-          <h3 className="name-fade truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
+          <h3 className="name-outline truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
           {rarity != null && <span className={`text-xs ${RARITY_COLOR[rarity] ?? "text-ink-dim"}`}>{"★".repeat(rarity)}</span>}
           <span className="font-mono text-[13px] text-ink-dim tabular-nums">
             Lv. <span className="text-ink">{c.level}</span>/{LEVEL_CAPS[c.ascension] ?? "?"} · C<span className="text-ink">{c.constellation}</span>
@@ -58,7 +58,7 @@ export function CharacterCard(props: Props) {
         </span>
         <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-faint">{spaced(p.key)}</span>
       </div>
-      <h3 className="name-fade mt-0.5 truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
+      <h3 className="name-outline mt-0.5 truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
       <div className="mt-1.5 flex gap-4">
         {tick(p.attributes, "Attributes")}
         {tick(p.constellation, "Constellation")}

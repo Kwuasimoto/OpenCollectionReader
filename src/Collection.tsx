@@ -177,7 +177,7 @@ export function Collection({ outputPath }: { outputPath: string }) {
                 <div key={c.key} className="rounded border border-line bg-surface-1 p-3 text-sm">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="flex min-w-0 items-baseline gap-1.5">
-                      <span className="name-fade truncate font-display font-bold tracking-wide">{spaced(c.key)}</span>
+                      <span className="name-outline truncate font-display font-bold tracking-wide">{spaced(c.key)}</span>
                       {c.rarity != null && <span className={`text-[10px] ${RARITY_COLOR[c.rarity] ?? "text-ink-faint"}`}>{"★".repeat(c.rarity)}</span>}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5 text-ink-faint">C{c.constellation} <Pips filled={c.constellation} total={6} /></span>

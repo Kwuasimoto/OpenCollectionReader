@@ -105,13 +105,17 @@ body { margin: 0; background: var(--color-surface-0); color: var(--color-ink); }
   @keyframes orbit { to { transform: rotate(378deg); } }
 }
 
-/* Character names: the accent fades left-to-right and merges into the
-   ink (fade + merge). */
-.name-fade {
-  background: linear-gradient(90deg, var(--color-accent) 0%, var(--color-ink) 55%);
+/* Character names: ordinary ink fill with a gradient *outline* — accent at
+   the baseline fading into the ink colour at the top. The stroke is
+   transparent, so it only widens the area `background-clip: text` paints;
+   the opaque fill then covers the interior and leaves the gradient as a
+   rim. One element, so `truncate` and its ellipsis keep working. */
+.name-outline {
+  color: var(--color-ink);
+  -webkit-text-stroke: 1px transparent;
+  background-image: linear-gradient(to top, var(--color-accent) 0%, var(--color-ink) 100%);
   -webkit-background-clip: text;
   background-clip: text;
-  color: transparent;
 }
 
 /* Scrollbars: no track, a slim rounded accent thumb (WebView2 is
