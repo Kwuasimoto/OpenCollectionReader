@@ -6,6 +6,7 @@ type Props = { name: string; artifact: Artifact; note?: string };
 export function ArtifactCard({ name, artifact: a, note }: Props) {
   return (
     <div className={`relative overflow-hidden border bg-surface-1 px-3.5 py-3 text-sm ${note ? "border-warn/40" : "border-line"}`}>
+      <div className="card-swap-in">
       <div className="flex items-baseline gap-3">
         <span className={`font-display text-[10px] font-semibold tracking-[0.18em] uppercase ${note ? "text-warn" : "text-accent"}`}>
           {note ? "Duplicate · artifact" : "Target locked · artifact"}
@@ -30,6 +31,7 @@ export function ArtifactCard({ name, artifact: a, note }: Props) {
         ))}
       </ul>
       <div className="mt-2 text-xs text-ink-dim">{a.location ? `on ${spaced(a.location)}` : "unequipped"}</div>
+      </div>
     </div>
   );
 }

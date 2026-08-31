@@ -7,6 +7,7 @@ type Props = { name: string; weapon: Weapon; rarity?: number | null; note?: stri
 export function WeaponCard({ name, weapon: w, rarity, note }: Props) {
   return (
     <div className={`relative overflow-hidden border bg-surface-1 px-3.5 py-3 text-sm ${note ? "border-warn/40" : "border-line"}`}>
+      <div className="card-swap-in">
       <div className="flex items-baseline gap-3">
         <span className={`font-display text-[10px] font-semibold tracking-[0.18em] uppercase ${note ? "text-warn" : "text-accent"}`}>
           {note ? "Duplicate · weapon" : "Target locked · weapon"}
@@ -25,6 +26,7 @@ export function WeaponCard({ name, weapon: w, rarity, note }: Props) {
       </div>
       <div className="mt-1.5 text-xs text-ink-dim">
         {spaced(w.key)} {w.location ? `· on ${spaced(w.location)}` : "· unequipped"}
+      </div>
       </div>
     </div>
   );

@@ -18,6 +18,7 @@ export function CharacterCard(props: Props) {
     const rarity = props.rarity;
     return (
       <div className="relative overflow-hidden border border-line bg-surface-1 px-3.5 py-3 text-sm">
+        <div className="card-swap-in">
         <div className="flex items-baseline gap-3">
           <span className="font-display text-[10px] font-semibold tracking-[0.18em] text-accent uppercase">
             Target locked · character
@@ -43,12 +44,14 @@ export function CharacterCard(props: Props) {
           <Gauge value={c.talent.skill} max={10} />
           <Gauge value={c.talent.burst} max={10} />
         </div>
+        </div>
       </div>
     );
   }
   const p = props.progress;
   return (
     <div className="relative overflow-hidden border border-line bg-surface-1 px-3.5 py-3 text-sm">
+      <div className="card-swap-in">
       <div className="flex items-baseline gap-3">
         <span className="font-display text-[10px] font-semibold tracking-[0.18em] text-ink-dim uppercase">
           Reading character · tabs
@@ -60,6 +63,7 @@ export function CharacterCard(props: Props) {
         {tick(p.attributes, "Attributes")}
         {tick(p.constellation, "Constellation")}
         {tick(p.talents, "Talents")}
+      </div>
       </div>
     </div>
   );

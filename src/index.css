@@ -41,9 +41,6 @@
   --shadow-glow: 0 0 14px color-mix(in oklab, var(--color-accent) 30%, transparent);
   --shadow-glow-go: 0 0 14px color-mix(in oklab, var(--color-go) 22%, transparent);
   /* motion (call sites gate with motion-safe:) */
-  /* A single quick scale-pop, no opacity: at scan speed a fade per item
-     strobes. The overshoot bezier supplies the bounce. */
-  --animate-lock: lock 200ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   --animate-pulse-dot: pulse-dot 2.2s ease-in-out infinite;
   /* bridge: retint the stock neutral ramp to the cool family so every
      existing neutral-* call site shifts before its tab's own pass. */
@@ -57,12 +54,25 @@
   --color-neutral-900: #121a2a;
 }
 
-@keyframes lock {
-  from { transform: scale(0.97); }
-  to { transform: none; }
-}
 @keyframes pulse-dot {
   50% { opacity: 0.45; }
+}
+
+/* Live-card content swap: the box stays put; the old text slides out
+   left as the new slides in from the right. A ghost of the previous
+   card animates out; its own inner swap-in is suppressed. */
+@media (prefers-reduced-motion: no-preference) {
+  .card-swap-in { animation: swap-in 220ms cubic-bezier(0.25, 1, 0.5, 1) both; }
+  .card-swap-out { animation: swap-out 220ms cubic-bezier(0.25, 1, 0.5, 1) both; }
+  .card-swap-out .card-swap-in { animation: none; }
+}
+@keyframes swap-in {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes swap-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(-28px); }
 }
 
 /* Target-lock decorations (Scan tab live card): corner brackets snap on

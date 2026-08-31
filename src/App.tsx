@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -182,6 +182,25 @@ export default function App() {
     setOnTop(next);
   };
 
+  // The previous card, kept one event back so it can slide out while
+  // the new one slides in (character-progress updates swap in place).
+  const prevRef = useRef<{ last: Last; seq: number } | null>(null);
+  const outgoing = last && prevRef.current && prevRef.current.seq !== eventSeq ? prevRef.current : null;
+  useEffect(() => {
+    if (last) prevRef.current = { last, seq: eventSeq };
+  }, [last, eventSeq]);
+
+  const renderCard = (l: Last) =>
+    l.kind === "artifact" ? (
+      <ArtifactCard name={l.name} artifact={l.artifact} note={l.note} />
+    ) : l.kind === "weapon" ? (
+      <WeaponCard name={l.name} weapon={l.weapon} rarity={l.rarity} note={l.note} />
+    ) : l.kind === "character" ? (
+      <CharacterCard name={l.name} character={l.character} rarity={l.rarity} />
+    ) : (
+      <CharacterCard name={l.name} progress={l.progress} />
+    );
+
   const tabButton = (t: Tab, label: string) => (
     <button
       onClick={() => setTab(t)}
@@ -263,16 +282,13 @@ export default function App() {
                     <span className="brk brk-bl" /><span className="brk brk-br" />
                   </>
                 )}
-                <div className={last.kind !== "character-progress" && !("note" in last && last.note) ? "motion-safe:animate-lock" : undefined}>
-                  {last.kind === "artifact" ? (
-                    <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
-                  ) : last.kind === "weapon" ? (
-                    <WeaponCard name={last.name} weapon={last.weapon} rarity={last.rarity} note={last.note} />
-                  ) : last.kind === "character" ? (
-                    <CharacterCard name={last.name} character={last.character} rarity={last.rarity} />
-                  ) : (
-                    <CharacterCard name={last.name} progress={last.progress} />
+                <div className="relative overflow-hidden">
+                  {outgoing && (
+                    <div className="card-swap-out pointer-events-none absolute inset-0" aria-hidden>
+                      {renderCard(outgoing.last)}
+                    </div>
                   )}
+                  {renderCard(last)}
                 </div>
               </div>
             ) : (
