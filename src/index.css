@@ -41,8 +41,9 @@
   --shadow-glow: 0 0 14px color-mix(in oklab, var(--color-accent) 30%, transparent);
   --shadow-glow-go: 0 0 14px color-mix(in oklab, var(--color-go) 22%, transparent);
   /* motion (call sites gate with motion-safe:) */
-  --animate-lock: lock 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  --animate-sweep: sweep 700ms ease-out both;
+  /* A single quick scale-pop, no opacity: at scan speed a fade per item
+     strobes. The overshoot bezier supplies the bounce. */
+  --animate-lock: lock 200ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   --animate-pulse-dot: pulse-dot 2.2s ease-in-out infinite;
   /* bridge: retint the stock neutral ramp to the cool family so every
      existing neutral-* call site shifts before its tab's own pass. */
@@ -57,42 +58,26 @@
 }
 
 @keyframes lock {
-  from { opacity: 0; transform: scale(1.035); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes sweep {
-  from { opacity: 1; transform: translateX(-120%); }
-  to { opacity: 1; transform: translateX(320%); }
+  from { transform: scale(0.97); }
+  to { transform: none; }
 }
 @keyframes pulse-dot {
   50% { opacity: 0.45; }
 }
 
-/* Target-lock decorations (Scan tab live card): corner brackets snap on,
-   a scan beam crosses once. Reduced motion: they simply appear. */
+/* Target-lock decorations (Scan tab live card): corner brackets snap on
+   with a scale-only pop. Reduced motion: they simply appear. */
 .brk { position: absolute; z-index: 1; width: 16px; height: 16px; border: 2px solid var(--color-accent); pointer-events: none; }
 .brk-tl { top: -4px; left: -4px; border-right: 0; border-bottom: 0; }
 .brk-tr { top: -4px; right: -4px; border-left: 0; border-bottom: 0; }
 .brk-bl { bottom: -4px; left: -4px; border-right: 0; border-top: 0; }
 .brk-br { bottom: -4px; right: -4px; border-left: 0; border-top: 0; }
-.sweep-beam {
-  position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: 34%;
-  opacity: 0; pointer-events: none;
-  background: linear-gradient(
-    100deg,
-    transparent,
-    color-mix(in oklab, var(--color-accent-2) 16%, transparent) 45%,
-    color-mix(in oklab, var(--color-accent) 30%, transparent) 50%,
-    transparent 60%
-  );
-}
 @media (prefers-reduced-motion: no-preference) {
-  .brk { animation: brkin 340ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-  .sweep-beam { animation: sweep 700ms ease-out both; }
+  .brk { animation: brkin 200ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 }
 @keyframes brkin {
-  from { opacity: 0; transform: scale(1.6); }
-  to { opacity: 1; transform: none; }
+  from { transform: scale(1.4); }
+  to { transform: none; }
 }
 
 :root { color-scheme: dark; } /* dark native select popups, scrollbars, checkboxes */

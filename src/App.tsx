@@ -261,7 +261,6 @@ export default function App() {
                   <>
                     <span className="brk brk-tl" /><span className="brk brk-tr" />
                     <span className="brk brk-bl" /><span className="brk brk-br" />
-                    <div className="sweep-beam" aria-hidden />
                   </>
                 )}
                 <div className={last.kind !== "character-progress" && !("note" in last && last.note) ? "motion-safe:animate-lock" : undefined}>
