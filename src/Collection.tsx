@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { collectionLoad, type Collection as Data } from "./lib/commands";
 import { onPipelineEvent } from "./lib/events";
-import { LEVEL_CAPS, SLOT_GLYPHS, formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
+import { LEVEL_CAPS, RARITY_COLOR, SLOT_GLYPHS, formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
 import { Gauge, Pips } from "./Meter";
 
 const SLOTS = ["flower", "plume", "sands", "goblet", "circlet"];
@@ -22,8 +22,6 @@ const SHORT_STAT: Record<string, string> = {
 };
 
 type View = "characters" | "weapons" | "artifacts";
-
-const RARITY_COLOR: Record<number, string> = { 5: "text-rarity-5", 4: "text-rarity-4", 3: "text-rarity-3" };
 
 const chip = (active: boolean) =>
   `border px-2.5 py-0.5 font-display text-xs font-medium tracking-wide ${
@@ -181,7 +179,10 @@ export function Collection({ outputPath }: { outputPath: string }) {
               {characters.map((c) => (
                 <div key={c.key} className="rounded border border-line bg-surface-1 p-3 text-sm">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="name-fade truncate font-display font-bold tracking-wide">{spaced(c.key)}</span>
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="name-fade truncate font-display font-bold tracking-wide">{spaced(c.key)}</span>
+                      {c.rarity != null && <span className={`text-[10px] ${RARITY_COLOR[c.rarity] ?? "text-ink-faint"}`}>{"★".repeat(c.rarity)}</span>}
+                    </span>
                     <span className="flex shrink-0 items-center gap-1.5 text-ink-faint">C{c.constellation} <Pips filled={c.constellation} total={6} /></span>
                   </div>
                   <div className="mt-0.5 text-ink-dim">
@@ -222,7 +223,10 @@ export function Collection({ outputPath }: { outputPath: string }) {
               <tbody>
                 {weapons.map((w, i) => (
                   <tr key={i} className="border-line odd:bg-surface-2/40">
-                    <td className={`${td} font-medium`}>{spaced(w.key)}</td>
+                    <td className={`${td} font-medium`}>
+                      {w.rarity != null && <span className={`mr-1.5 text-xs ${RARITY_COLOR[w.rarity] ?? "text-ink-faint"}`}>{"★".repeat(w.rarity)}</span>}
+                      {spaced(w.key)}
+                    </td>
                     <td className={`${td} font-mono tabular-nums text-ink`}>
                       {w.level}/{LEVEL_CAPS[w.ascension] ?? "?"}
                     </td>

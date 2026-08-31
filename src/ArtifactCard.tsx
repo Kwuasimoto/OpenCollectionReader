@@ -1,7 +1,5 @@
 import type { Artifact } from "./lib/events";
-import { SLOT_GLYPHS, formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
-
-const RARITY_COLOR: Record<number, string> = { 5: "text-rarity-5", 4: "text-rarity-4", 3: "text-rarity-3" };
+import { RARITY_COLOR, SLOT_GLYPHS, formatValue, slotLabel, spaced, statLabel } from "./lib/labels";
 
 type Props = { name: string; artifact: Artifact; note?: string };
 

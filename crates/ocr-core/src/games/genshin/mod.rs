@@ -4,6 +4,7 @@
 
 pub mod character;
 pub mod parse;
+pub mod rarity;
 pub mod vocab;
 pub mod weapon;
 
@@ -145,6 +146,8 @@ pub static GENSHIN: GameProfile = GameProfile {
     parse_weapon: weapon::parse,
     read_character: character::read,
     kind_of,
+    weapon_rarity: rarity::weapon_rarity,
+    character_rarity: rarity::character_rarity,
 };
 
 #[cfg(test)]

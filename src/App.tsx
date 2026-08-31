@@ -29,8 +29,8 @@ type Tab = "scan" | "collection" | "review" | "log";
 type Status = { state: PipelineState; detail: string };
 type Last =
   | { kind: "artifact"; name: string; artifact: Artifact; note?: string }
-  | { kind: "weapon"; name: string; weapon: Weapon; note?: string }
-  | { kind: "character"; name: string; character: Character }
+  | { kind: "weapon"; name: string; weapon: Weapon; rarity?: number | null; note?: string }
+  | { kind: "character"; name: string; character: Character; rarity?: number | null }
   | { kind: "character-progress"; name: string; progress: { key: string; attributes: boolean; constellation: boolean; talents: boolean } };
 
 function readStored(key: string): string | null {
@@ -94,17 +94,17 @@ export default function App() {
           setLast({ kind: "artifact", name: e.name, artifact: e.artifact, note: "already in file" });
           break;
         case "weapon-logged":
-          setLast({ kind: "weapon", name: e.name, weapon: e.weapon });
+          setLast({ kind: "weapon", name: e.name, weapon: e.weapon, rarity: e.rarity });
           setWeaponCounts({ session: e.sessionCount, total: e.totalCount });
           break;
         case "weapon-duplicate":
-          setLast({ kind: "weapon", name: e.name, weapon: e.weapon, note: "already in file" });
+          setLast({ kind: "weapon", name: e.name, weapon: e.weapon, rarity: e.rarity, note: "already in file" });
           break;
         case "character-progress":
           setLast({ kind: "character-progress", name: e.name, progress: { key: e.key, attributes: e.attributes, constellation: e.constellation, talents: e.talents } });
           break;
         case "character-logged":
-          setLast({ kind: "character", name: e.name, character: e.character });
+          setLast({ kind: "character", name: e.name, character: e.character, rarity: e.rarity });
           setCharacterCount(e.totalCount);
           break;
         case "character-unidentified":
@@ -266,9 +266,9 @@ export default function App() {
                   {last.kind === "artifact" ? (
                     <ArtifactCard name={last.name} artifact={last.artifact} note={last.note} />
                   ) : last.kind === "weapon" ? (
-                    <WeaponCard name={last.name} weapon={last.weapon} note={last.note} />
+                    <WeaponCard name={last.name} weapon={last.weapon} rarity={last.rarity} note={last.note} />
                   ) : last.kind === "character" ? (
-                    <CharacterCard name={last.name} character={last.character} />
+                    <CharacterCard name={last.name} character={last.character} rarity={last.rarity} />
                   ) : (
                     <CharacterCard name={last.name} progress={last.progress} />
                   )}

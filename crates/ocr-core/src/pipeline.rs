@@ -95,12 +95,15 @@ pub enum Event {
     WeaponLogged {
         name: String,
         weapon: Weapon,
+        /// From the profile's rarity table (the GOOD entry has none).
+        rarity: Option<u8>,
         session_count: usize,
         total_count: usize,
     },
     WeaponDuplicate {
         name: String,
         weapon: Weapon,
+        rarity: Option<u8>,
     },
     /// A character tab was read; the entry is written once all three are.
     CharacterProgress {
@@ -113,6 +116,7 @@ pub enum Event {
     CharacterLogged {
         name: String,
         character: Character,
+        rarity: Option<u8>,
         total_count: usize,
     },
     /// A Constellation or Talents tab was read before this character's
@@ -500,6 +504,7 @@ impl Reader {
                 );
                 (self.sink)(Event::WeaponLogged {
                     name: text.name,
+                    rarity: (self.profile.weapon_rarity)(&weapon.key),
                     weapon,
                     session_count: self.weapon_session_count,
                     total_count: self.store.weapon_count(),
@@ -507,7 +512,11 @@ impl Reader {
             }
             Upsert::Duplicate => {
                 log::info!("duplicate weapon {} (already in file)", text.name);
-                (self.sink)(Event::WeaponDuplicate { name: text.name, weapon });
+                (self.sink)(Event::WeaponDuplicate {
+                    name: text.name,
+                    rarity: (self.profile.weapon_rarity)(&weapon.key),
+                    weapon,
+                });
             }
         }
     }
@@ -612,6 +621,7 @@ impl Reader {
                 log::info!("logged character {} [{} total]", draft.display, self.store.character_count());
                 (self.sink)(Event::CharacterLogged {
                     name: draft.display,
+                    rarity: (self.profile.character_rarity)(&character.key),
                     character,
                     total_count: self.store.character_count(),
                 });

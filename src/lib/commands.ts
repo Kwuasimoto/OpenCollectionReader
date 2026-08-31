@@ -33,6 +33,8 @@ export type Character = {
   constellation: number;
   ascension: number;
   talent: { auto: number; skill: number; burst: number };
+  /** From the rarity table, not the GOOD entry (collection/events only). */
+  rarity?: number | null;
 };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type CharacterText = { name: string; level: string; talents: [string, string, string]; talentBoxes: [Rect, Rect, Rect] };
@@ -45,7 +47,7 @@ export type Reading = {
     | { tab: "talents"; auto: number; skill: number; burst: number; boosted: [boolean, boolean, boolean] };
 };
 /** GOOD weapon entry, as `ocr_core::model::Weapon` serializes. */
-export type Weapon = { key: string; level: number; ascension: number; refinement: number; location: string; lock: boolean };
+export type Weapon = { key: string; level: number; ascension: number; refinement: number; location: string; lock: boolean; rarity?: number | null };
 export type Label = {
   id: string;
   kind: Kind;

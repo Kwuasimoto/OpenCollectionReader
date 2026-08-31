@@ -1,10 +1,10 @@
 import type { Character } from "./lib/commands";
-import { LEVEL_CAPS, spaced } from "./lib/labels";
+import { LEVEL_CAPS, RARITY_COLOR, spaced } from "./lib/labels";
 import { Gauge, Pips } from "./Meter";
 
 type Props =
-  | { name: string; character: Character; progress?: undefined }
-  | { name: string; character?: undefined; progress: { key: string; attributes: boolean; constellation: boolean; talents: boolean } };
+  | { name: string; character: Character; rarity?: number | null; progress?: undefined }
+  | { name: string; character?: undefined; rarity?: undefined; progress: { key: string; attributes: boolean; constellation: boolean; talents: boolean } };
 
 /** A finished character entry, or the tabs still missing for one. */
 export function CharacterCard(props: Props) {
@@ -15,6 +15,7 @@ export function CharacterCard(props: Props) {
   );
   if (props.character) {
     const c = props.character;
+    const rarity = props.rarity;
     return (
       <div className="relative overflow-hidden border border-line bg-surface-1 px-3.5 py-3 text-sm">
         <div className="flex items-baseline gap-3">
@@ -25,6 +26,7 @@ export function CharacterCard(props: Props) {
         </div>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3">
           <h3 className="name-fade truncate font-display text-lg font-bold tracking-wide">{props.name}</h3>
+          {rarity != null && <span className={`text-xs ${RARITY_COLOR[rarity] ?? "text-ink-dim"}`}>{"★".repeat(rarity)}</span>}
           <span className="font-mono text-[13px] text-ink-dim tabular-nums">
             Lv. <span className="text-ink">{c.level}</span>/{LEVEL_CAPS[c.ascension] ?? "?"} · C<span className="text-ink">{c.constellation}</span>
           </span>

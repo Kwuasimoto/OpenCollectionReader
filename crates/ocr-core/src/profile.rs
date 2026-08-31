@@ -469,4 +469,7 @@ pub struct GameProfile {
     pub read_character: CharacterReadFn,
     /// Which parser a panel belongs to, from its second header line.
     pub kind_of: fn(&str) -> Option<Kind>,
+    /// Rarity by GOOD key — weapon/character entries carry no rarity field.
+    pub weapon_rarity: fn(&str) -> Option<u8>,
+    pub character_rarity: fn(&str) -> Option<u8>,
 }
