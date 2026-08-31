@@ -8,11 +8,13 @@ import { CharacterCard } from "./CharacterCard";
 import { LogPane } from "./LogPane";
 import { Review } from "./Review";
 import { Collection } from "./Collection";
+import { Models } from "./Models";
 import { TitleBar } from "./TitleBar";
 import { Backdrop } from "./Backdrop";
 import {
   defaultOutputPath,
   logPath,
+  modelsStatus,
   logTest,
   pipelineRunning,
   pipelineStart,
@@ -26,7 +28,7 @@ import type { Character, Weapon } from "./lib/commands";
 const OUTPUT_KEY = "outputPath";
 const RECORD_KEY = "recordSamples";
 
-type Tab = "scan" | "collection" | "review" | "log";
+type Tab = "scan" | "collection" | "models" | "review" | "log";
 type Status = { state: PipelineState; detail: string };
 type Last =
   | { kind: "artifact"; name: string; artifact: Artifact; note?: string }
@@ -70,6 +72,14 @@ export default function App() {
   /** Bumped per logged/duplicate event so the live card remounts and its
    *  target-lock animation restarts. */
   const [eventSeq, setEventSeq] = useState(0);
+  /** null while unknown; false means no line model is installed yet, so
+   *  scanning cannot start. */
+  const [modelReady, setModelReady] = useState<boolean | null>(null);
+
+  const checkModels = async () => {
+    const r = await modelsStatus();
+    if (r.success) setModelReady(r.data.some((m) => m.installed));
+  };
 
   useEffect(() => {
     const stored = readStored(OUTPUT_KEY);
@@ -77,6 +87,7 @@ export default function App() {
     else void defaultOutputPath().then((r) => r.success && setOutputPath(r.data));
     void logPath().then((r) => setLogFile(r.success ? r.data : ""));
     void pipelineRunning().then((r) => r.success && setRunning(r.data));
+    void checkModels();
 
     const handle = (e: PipelineEvent) => {
       if (["artifact-logged", "duplicate", "weapon-logged", "weapon-duplicate", "character-logged"].includes(e.type)) {
@@ -219,6 +230,7 @@ export default function App() {
       <nav className="relative flex gap-0.5 border-b border-line px-3 pt-1.5">
         {tabButton("scan", "Scan")}
         {tabButton("collection", "Collection")}
+        {tabButton("models", "Models")}
         {tabButton("review", "Review")}
         {tabButton("log", "Log")}
       </nav>
@@ -243,7 +255,12 @@ export default function App() {
                 Stop
               </button>
             ) : (
-              <button onClick={() => void start()} disabled={!outputPath} className={`${btn("go")} shadow-glow-go`}>
+              <button
+                onClick={() => void start()}
+                disabled={!outputPath || modelReady === false}
+                title={modelReady === false ? "Install a line model first (Models tab)" : undefined}
+                className={`${btn("go")} shadow-glow-go`}
+              >
                 Start
               </button>
             )}
@@ -292,10 +309,25 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div className="border border-dashed border-line p-3 text-sm text-ink-faint">
-                Nothing logged yet. Press Start, then click through Bag → Artifacts / Weapons, or a character's Attributes,
-                Constellation and Talents tabs.
-              </div>
+              modelReady === false ? (
+                <div className="border border-accent/40 bg-accent/5 p-3 text-sm">
+                  <span className="font-display text-[10px] font-semibold tracking-[0.18em] text-accent uppercase">
+                    No line model installed
+                  </span>
+                  <p className="mt-1 text-ink-dim">
+                    Models are downloaded per game so you only store what you scan.{" "}
+                    <button className="text-accent underline underline-offset-2" onClick={() => setTab("models")}>
+                      Open the Models tab
+                    </button>{" "}
+                    to install one.
+                  </p>
+                </div>
+              ) : (
+                <div className="border border-dashed border-line p-3 text-sm text-ink-faint">
+                  Nothing logged yet. Press Start, then click through Bag → Artifacts / Weapons, or a character's
+                  Attributes, Constellation and Talents tabs.
+                </div>
+              )
             )}
           </section>
 
@@ -306,6 +338,8 @@ export default function App() {
       )}
 
       {tab === "collection" && <Collection outputPath={outputPath} />}
+
+      {tab === "models" && <Models onChange={() => void checkModels()} />}
 
       {tab === "review" && <Review />}
 

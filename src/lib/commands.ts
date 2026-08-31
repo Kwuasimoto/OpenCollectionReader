@@ -123,6 +123,21 @@ export type Vocab = {
   weaponTypes: [string, string][];
   elements: string[];
 };
+// Models tab
+export type ModelStatus = {
+  id: string;
+  name: string;
+  revision: number;
+  bytes: number;
+  installed: boolean;
+  updateAvailable: boolean;
+  /** Set when the catalogue could not be fetched. */
+  offlineReason: string | null;
+};
+export const modelsStatus = () => call<ModelStatus[]>("models_status");
+export const modelInstall = (id: string) => call<null>("model_install", { id });
+export const modelRemove = (id: string) => call<null>("model_remove", { id });
+
 // Collection tab
 export type Collection = {
   artifacts: import("./events").Artifact[];

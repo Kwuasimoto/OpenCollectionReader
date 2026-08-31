@@ -1,0 +1,65 @@
+name: release
+
+# Push a version tag to cut a release:
+#   git tag -a v0.1.0 -m "..." && git push origin v0.1.0
+# The job builds the NSIS installer on Windows, publishes it to a GitHub
+# Release, and uploads the line models alongside it so the in-app model
+# catalogue (models.json) can fetch them.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # src-tauri is its own workspace member; cache its target dir.
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check
+        run: |
+          npx tsc --noEmit
+          cargo test -p ocr-core --lib
+
+      - name: Build installer and publish the release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: OpenCollectionReader ${{ github.ref_name }}
+          releaseBody: |
+            **Install:** download the `-setup.exe` below and run it. It installs
+            per-user (no admin prompt) into `%LOCALAPPDATA%`.
+
+            The installer is unsigned, so Windows SmartScreen will say
+            *"Windows protected your PC"* — choose **More info → Run anyway**.
+
+            **Models are not bundled.** On first run, open the **Models** tab and
+            install the game model you need; only what you install is stored.
+          releaseDraft: false
+          prerelease: false
+
+      # The catalogue in models.json points at these assets.
+      - name: Attach line models to the release
+        run: gh release upload ${{ github.ref_name }} models/genshin.onnx models/genshin.charset.txt models.json --clobber
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

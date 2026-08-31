@@ -1,5 +1,6 @@
 mod collection;
 mod logs;
+mod models;
 mod pipeline;
 mod review;
 
@@ -57,6 +58,9 @@ pub fn run() {
             review::sample_delete,
             review::review_vocab,
             collection::collection_load,
+            models::models_status,
+            models::model_install,
+            models::model_remove,
         ])
         .setup(|app| {
             use tauri::Manager;

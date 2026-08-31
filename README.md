@@ -49,24 +49,36 @@ constellation and talent levels read at a glance:
 ## ▞ QUICK START
 
 **Requirements** — Windows 10/11 · Genshin Impact at **1920×1080 borderless**,
-English client · [Rust](https://rustup.rs) · [Node 20+](https://nodejs.org)
+English client.
 
-```bash
-npm install
-npm run tauri dev          # develop
-npm run tauri build        # optimized build -> target/release/opencollectionreader.exe
-```
+**Install** — grab the `-setup.exe` from the
+[latest release](https://github.com/Kwuasimoto/OpenCollectionReader/releases/latest).
+It installs per-user, so there is no admin prompt.
+
+> The installer is unsigned, so Windows SmartScreen shows *"Windows protected
+> your PC"*. Choose **More info → Run anyway**. Signing a Windows binary means
+> buying a certificate; this is a free open-source tool, so it ships unsigned.
 
 **Scanning**
 
-1. Launch the game (1920×1080 borderless) and the app.
-2. Pick where the GOOD file goes, press **Start**.
-3. Click through **Bag → Artifacts**, **Bag → Weapons**, and each character's
+1. Open the **Models** tab and install the **Genshin Impact** model (2.7 MB) —
+   models are downloaded per game, so you only store what you scan.
+2. Launch the game (1920×1080 borderless) and the app.
+3. Pick where the GOOD file goes, press **Start**.
+4. Click through **Bag → Artifacts**, **Bag → Weapons**, and each character's
    **Attributes / Constellation / Talents** tabs. Each panel logs as you land on it.
-4. Import the file in Genshin Optimizer: **Settings → Database → Import → GOOD**.
+5. Import the file in Genshin Optimizer: **Settings → Database → Import → GOOD**.
 
 The window can float over the game (**On top**) or drop to the tray
 (**minimize**) — scanning continues either way.
+
+**From source** — needs [Rust](https://rustup.rs) and [Node 20+](https://nodejs.org):
+
+```bash
+npm install
+npm run tauri dev     # develop
+npm run tauri build   # NSIS installer -> src-tauri/target/release/bundle/nsis/
+```
 
 ![Collection tab](docs/media/collection-characters.png)
 
@@ -110,15 +122,21 @@ build. Scroll speed is limited by the game's panel animation, not the reader.</s
 ## ▞ THE MODEL
 
 A small **CNN + CTC line recognizer**, one per game, run in-process by
-[`tract`](https://github.com/sonos/tract) — no Python, no service, no network.
-It reads a whole region as one sequence, so kerned pairs never have to be cut
-apart.
+[`tract`](https://github.com/sonos/tract) — no Python and no service: reading
+happens entirely on your machine. It takes a whole region as one sequence, so
+kerned pairs never have to be cut apart.
+
+**Models are installed, not bundled.** A profile per game means bundling would
+ship every game's weights to every user; instead the app fetches only the
+models you ask for, verifies each against the SHA-256 in
+[`models.json`](models.json), and stores them in its data folder. That is the
+app's only network access, and it happens only when you press Install.
 
 | | |
 |---|---|
 | Architecture | 5 conv blocks → 1×1 conv → per-column logits, greedy CTC decode |
 | Parameters | **687,148** |
-| Shipped file | `models/genshin.onnx` — 2.7 MB, charset of 75 glyphs |
+| Genshin model | `genshin.onnx` — 2.7 MB, charset of 75 glyphs, revision 4 |
 | Input | one grayscale line, 32 px tall, padded to 512 px |
 | Confidence | per-line minimum over value-bearing characters; low-confidence regions are gated by the parser |
 
@@ -229,7 +247,7 @@ down in [the design spec](docs/superpowers/specs/2026-08-28-opencollectionreader
 - **Rejects are kept.** Anything that fails validation is saved to the rejects
   folder so it can be labeled and folded into the next training run.
 - **Your data stays local.** The GOOD file, samples and logs never leave your
-  machine; the app makes no network calls.
+  machine. The app's only network access is downloading a model you asked for.
 
 Fonts (Chakra Petch, IBM Plex Mono) are bundled under the SIL Open Font License —
 see `public/fonts/`. Genshin Impact is a trademark of HoYoverse; this project is

@@ -20,6 +20,14 @@ use tauri::{AppHandle, State};
 #[derive(Default)]
 pub struct ReviewState(Mutex<Option<Box<dyn TextRecognizer + Send + Sync>>>);
 
+impl ReviewState {
+    /// Drops any cached recognizer, so the next draft rebuilds it. Called
+    /// when a model is installed or removed.
+    pub fn reset(&self) {
+        *self.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
 fn recognizer<'a>(
     state: &'a ReviewState,
     app: &AppHandle,
