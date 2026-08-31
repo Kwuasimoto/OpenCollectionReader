@@ -1,6 +1,6 @@
 [package]
 name = "opencollectionreader"
-version = "0.1.0"
+version = "0.1.1"
 description = "Passive Genshin Impact artifact logger"
 edition.workspace = true
 publish = false
