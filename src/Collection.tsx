@@ -38,6 +38,24 @@ function Tile({ value, label, sub }: { value: number; label: string; sub?: React
   );
 }
 
+const rarityCounts = (items: { rarity?: number | null }[]) => {
+  const counts = new Map<number, number>();
+  for (const it of items) if (it.rarity != null) counts.set(it.rarity, (counts.get(it.rarity) ?? 0) + 1);
+  return [...counts.entries()].sort((x, y) => y[0] - x[0]);
+};
+
+const raritySub = (counts: [number, number][]) =>
+  counts.length > 0 && (
+    <>
+      {counts.map(([r, n], i) => (
+        <span key={r}>
+          {i > 0 && " · "}
+          <span className={RARITY_COLOR[r] ?? ""}>{r}★</span> {n}
+        </span>
+      ))}
+    </>
+  );
+
 /** Everything the GOOD file holds, browsable — the file Genshin Optimizer imports. */
 export function Collection({ outputPath }: { outputPath: string }) {
   const [data, setData] = useState<Data | null>(null);
@@ -76,12 +94,6 @@ export function Collection({ outputPath }: { outputPath: string }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outputPath]);
-
-  const byRarity = useMemo(() => {
-    const counts = new Map<number, number>();
-    for (const a of data?.artifacts ?? []) counts.set(a.rarity, (counts.get(a.rarity) ?? 0) + 1);
-    return [...counts.entries()].sort((x, y) => y[0] - x[0]);
-  }, [data]);
 
   const artifacts = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -123,24 +135,9 @@ export function Collection({ outputPath }: { outputPath: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <section className="flex flex-wrap items-stretch gap-2">
-        <Tile value={characters.length} label="characters" />
-        <Tile value={weapons.length} label="weapons" />
-        <Tile
-          value={data?.artifacts.length ?? 0}
-          label="artifacts"
-          sub={
-            byRarity.length > 0 && (
-              <>
-                {byRarity.map(([r, n], i) => (
-                  <span key={r}>
-                    {i > 0 && " · "}
-                    <span className={RARITY_COLOR[r] ?? ""}>{r}★</span> {n}
-                  </span>
-                ))}
-              </>
-            )
-          }
-        />
+        <Tile value={characters.length} label="characters" sub={raritySub(rarityCounts(characters))} />
+        <Tile value={weapons.length} label="weapons" sub={raritySub(rarityCounts(weapons))} />
+        <Tile value={data?.artifacts.length ?? 0} label="artifacts" sub={raritySub(rarityCounts(data?.artifacts ?? []))} />
         <div className="flex min-w-56 flex-[2] flex-col justify-center gap-1 rounded border border-line bg-surface-1 px-3 py-2 text-xs">
           <div className="flex items-center gap-2">
             <span className="truncate font-mono text-ink-dim" title={outputPath}>
