@@ -9,6 +9,7 @@ import { LogPane } from "./LogPane";
 import { Review } from "./Review";
 import { Collection } from "./Collection";
 import { TitleBar } from "./TitleBar";
+import { Backdrop } from "./Backdrop";
 import {
   defaultOutputPath,
   logPath,
@@ -193,15 +194,16 @@ export default function App() {
   );
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
+      <Backdrop />
       <TitleBar status={status} onTop={onTop} onToggleOnTop={() => void toggleOnTop()} />
-      <nav className="flex gap-0.5 border-b border-line px-3 pt-1.5">
+      <nav className="relative flex gap-0.5 border-b border-line px-3 pt-1.5">
         {tabButton("scan", "Scan")}
         {tabButton("collection", "Collection")}
         {tabButton("review", "Review")}
         {tabButton("log", "Log")}
       </nav>
-      <main className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+      <main className="relative flex min-h-0 flex-1 flex-col gap-3 p-3">
 
       {tab === "scan" && (
         <>

@@ -36,7 +36,7 @@ export function TitleBar({ status, onTop, onToggleOnTop }: Props) {
   const w = () => getCurrentWindow();
 
   return (
-    <div data-tauri-drag-region className="flex h-9 flex-none items-center gap-3.5 border-b border-line bg-surface-1 pl-3.5 pr-2">
+    <div data-tauri-drag-region className="relative flex h-9 flex-none items-center gap-3.5 border-b border-line bg-surface-1 pl-3.5 pr-2">
       <span data-tauri-drag-region className="font-display text-[13px] font-bold tracking-[0.22em] text-ink select-none">
         <span className="mr-1.5 text-accent">▞</span>OPENCOLLECTIONREADER
       </span>
