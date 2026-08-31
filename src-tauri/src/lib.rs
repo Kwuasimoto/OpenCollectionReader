@@ -28,6 +28,17 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            // Minimize sends the app to the tray: hide the window, and
+            // unminimize while hidden so Show restores it normally.
+            // Scanning keeps running either way.
+            if let tauri::WindowEvent::Resized(_) = event {
+                if window.is_minimized().unwrap_or(false) {
+                    let _ = window.unminimize();
+                    let _ = window.hide();
+                }
+            }
+        })
         .manage(pipeline::PipelineState::default())
         .manage(review::ReviewState::default())
         .invoke_handler(tauri::generate_handler![
@@ -52,11 +63,51 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 remove_focus_border(&window);
             }
+            setup_tray(app)?;
             log::info!("OpenCollectionReader started");
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Tray icon with Show / Quit; double-click restores the window. The
+/// minimize button hides to here (see `on_window_event`); the close
+/// button still quits.
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::Manager;
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{TrayIconBuilder, TrayIconEvent};
+
+    fn show_window(app: &tauri::AppHandle) {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+
+    let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .menu(&menu)
+        .tooltip("OpenCollectionReader")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_window(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if matches!(event, TrayIconEvent::DoubleClick { .. }) {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
 }
 
 /// Windows paints undecorated windows with an accent-coloured focus border

@@ -37,8 +37,9 @@ export function TitleBar({ status, onTop, onToggleOnTop }: Props) {
 
   return (
     <div data-tauri-drag-region className="relative flex h-9 flex-none items-center gap-3.5 border-b border-line bg-surface-1 pl-3.5 pr-2">
-      <span data-tauri-drag-region className="font-display text-[13px] font-bold tracking-[0.22em] text-ink select-none">
-        <span className="mr-1.5 text-accent">▞</span>OPENCOLLECTIONREADER
+      <span data-tauri-drag-region className="flex items-center gap-2 font-display text-[13px] font-bold tracking-[0.22em] text-ink select-none">
+        <img data-tauri-drag-region src="/icon.png" alt="" className="h-[18px] w-[18px]" draggable={false} />
+        OPENCOLLECTIONREADER
       </span>
       <span data-tauri-drag-region className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-ink-dim select-none">
         <span className={`h-[7px] w-[7px] flex-none ${DOT[status.state]}`} />
