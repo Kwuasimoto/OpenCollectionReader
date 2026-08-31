@@ -24,7 +24,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SAMPLES = REPO / "fixtures" / "samples"
 MODELS = REPO / "models"
-CATALOGUE_URL = "https://raw.githubusercontent.com/Kwuasimoto/OpenCollectionReader-data/master/catalogue.json"
+CATALOGUE_URL = "https://raw.githubusercontent.com/Kwuasimoto/OpenCollectionReader-data/main/catalogue.json"
 
 
 def fetch(url: str) -> bytes:

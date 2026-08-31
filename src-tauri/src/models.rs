@@ -22,7 +22,7 @@ const PROFILES: &[&GameProfile] = &[&GENSHIN];
 /// Where the catalogue lives. Pinned to the default branch rather than a
 /// tag so a retrained model can be published without an app release.
 const CATALOGUE_URL: &str =
-    "https://raw.githubusercontent.com/Kwuasimoto/OpenCollectionReader-data/master/catalogue.json";
+    "https://raw.githubusercontent.com/Kwuasimoto/OpenCollectionReader-data/main/catalogue.json";
 
 /// Progress while a model downloads.
 pub const PROGRESS_EVENT: &str = "model-progress";
